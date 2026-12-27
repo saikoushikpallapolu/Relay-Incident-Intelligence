@@ -42,7 +42,7 @@ def test_all_mechanisms_and_closure():
         "code",
     ):
         run = report(case)
-        package = plan_offline(run)[0]["package"]
+        package = plan_offline(run, verifier=None)[0]["package"]
         Package.model_validate(package)
         assert package["status"] == "blocked"
         assert package["selected_candidate_id"] is None
@@ -157,6 +157,7 @@ def test_live_reader_and_revision(tmp_path, monkeypatch):
 def test_sales_and_authorization(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "DB", tmp_path / "demo.db")
     c = TestClient(server.app)
+    monkeypatch.setitem(server.app.dependency_overrides, get_verifier, lambda: None)
     p = c.post("/api/analytics", json={}).json()["planning"]
     assert p["status"] == "blocked"
     monkeypatch.setitem(server.app.dependency_overrides, get_verifier, lambda: verified)
@@ -198,7 +199,7 @@ def test_model_boundary(mode):
 
     run = report()
     run["comment"] = "PRIVATE-MARKER"
-    p = plan_offline(run, model=Model())[0]["package"]
+    p = plan_offline(run, model=Model(), verifier=None)[0]["package"]
     assert p["usage"]["planner_calls"] == 1
     assert (p["usage"]["mode"] == "gemini_assisted") == (mode == "ok")
     assert p["status"] == "blocked" and "PRIVATE-MARKER" not in json.dumps(p)
@@ -259,3 +260,34 @@ def test_report_survives_planning_failure(tmp_path, monkeypatch):
     assert r["planning"]["status"] == "unavailable" and r["status"] == "Supported"
     assert c.get("/api/runs/" + r["id"]).json()["proofs"] == r["proofs"]
     assert "PRIVATE-MARKER" not in json.dumps(r)
+
+
+def test_default_checks_rebuild_from_evidence():
+    run = report()
+    pkg = plan_offline(run)[0]["package"]
+    assert pkg["status"] == "ready" and pkg["diagnoses"][0]["evidence_ids"]
+    opt = pkg["candidates"][0] | dict(incident_id=run["id"], constraints=[])
+    verify = get_verifier()
+    assert all(x == "pass" for x in verify(run, opt).values())
+    assert "unknown" in verify(run, opt | dict(constraints=["fixed_quota"])).values()
+    opt["replay"]["candidate"]["backlog"] = 700
+    assert verify(run, opt)["replay"] == "fail"
+    run["graph"]["edges"] = []
+    assert "unknown" in verify(run, opt).values()
+
+
+def test_default_verifier_rejects_unsupported_changes():
+    for case in (
+        "schema",
+        "compound",
+        "cloud",
+        "code",
+        "quality",
+        "outage",
+        "infra",
+        "pipeline",
+        "sql",
+        "auth",
+        "burst",
+    ):
+        assert plan_offline(report(case))[0]["status"] == "blocked"

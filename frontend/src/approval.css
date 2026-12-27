@@ -1,0 +1,15 @@
+.reviewGrid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(285px,1fr);gap:18px;align-items:start;overflow-wrap:anywhere}
+.reviewGrid h2,.reviewGrid h3{margin:14px 0 8px}
+.reviewGrid p{margin:9px 0;line-height:1.55;color:#57536a}
+.reviewGrid p b,.reviewGrid summary{color:#2e2740}
+.reviewGrid article{padding:16px;margin:16px 0;border:1px solid var(--rule);border-radius:14px}
+.reviewGrid .picked{border-color:#b7a0ea;background:#f9f7ff}
+.reviewGrid .hold,.reviewGrid [role=alert]{color:#a43b21}
+.reviewGrid summary{font-weight:650;cursor:pointer}
+.reviewGrid .actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.reviewGrid label{display:block;margin-top:16px;font-weight:600}
+.reviewGrid select,.reviewGrid textarea{background:white;border:1px solid #cbc6d9;padding:9px;border-radius:9px;max-width:100%;font:inherit;color:inherit}
+.reviewGrid label select,.reviewGrid textarea{display:block;margin-top:6px;width:100%;font-weight:400}
+.reviewGrid a{color:var(--purple);font-weight:600}
+.reviewGrid button:disabled{opacity:.52;cursor:not-allowed}
+@media(max-width:850px){.reviewGrid{grid-template-columns:1fr}}

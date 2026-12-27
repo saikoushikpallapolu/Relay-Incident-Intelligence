@@ -8,6 +8,18 @@ KassaK Squad · Shaastra 2027 FedEx Hackathon
 
 A tracking page can be stale while a shipment is still moving. Relay follows the scan pipeline upstream, tests competing explanations and links each supported finding to the observations behind it. Operators can see what was checked, where the fault originated and what evidence is still missing before they decide how to respond.
 
+## Level 02 judge walkthrough
+
+Use this branch locally with Python 3.13 and Node 22.21+ or 24. The hosted links below currently serve Level 01. Start with `./run.sh` on macOS or Linux and open [localhost:8080](http://127.0.0.1:8080). Windows users can run `.\run.ps1`.
+
+1. Select **Local** in **Live flow** and simulate a quota reduction. Wait for **View report**. Inspect a cited observation and the timeline.
+2. Open **Remediation**. Compare the unpaced quota change against paced admission. Expand the risk, impact, validation and rollback checks. Download the JSON and Markdown packages before deciding.
+3. Select **Keep quota fixed** and **Send back for revision**. Version 2 should explain the remaining throughput deficit and lock approval. Reopen version 1 to inspect the original proposal.
+4. Try **Snapshot lab → Run sales analytics demo** for a measured schema failure. Test human approval on the independently checked fixture. Approval only records a decision. Other failure classes with insufficient replay coverage remain blocked.
+5. Choose **Hide quota history** in a fresh quota snapshot to demonstrate an evidence request. Compare against a healthy snapshot and a compound incident.
+
+[Sample package](docs/level2-example/package.md) · [JSON](docs/level2-example/package.json) · [Evidence and diagnosis](docs/level2-example/report.json) · [Planning trace](docs/level2-example/events.json) · [Usage declaration](docs/USAGE_DECLARATION.md)
+
 ## Try the deployed prototype
 
 | Entry point | What to try | Data source |

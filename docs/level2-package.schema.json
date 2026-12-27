@@ -437,6 +437,14 @@
       "title": "Causes",
       "type": "array"
     },
+    "diagnoses": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Diagnoses",
+      "type": "array"
+    },
     "evidence_ids": {
       "items": {
         "type": "string"
@@ -547,6 +555,7 @@
     "status",
     "summary",
     "causes",
+    "diagnoses",
     "evidence_ids",
     "selected_candidate_id",
     "candidates",

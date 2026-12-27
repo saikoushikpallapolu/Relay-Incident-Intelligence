@@ -114,6 +114,12 @@ def _render_markdown(pkg: dict[str, Any]) -> str:
             )
             if body.get(key)
         ],
+        "## Diagnostic basis",
+        *[
+            f"- {_esc(d['cause'])} · {_esc(d['confidence'])} · {_esc(' → '.join(d['path']))} · {_esc(', '.join(d['evidence_ids']))}"
+            for d in body.get("diagnoses", [])
+        ],
+        "",
         "## Candidate comparison",
         *[
             f"- **{_esc(c['candidate_id'])}** · {_esc(c['component'])} · {_esc(c['change'])} "
@@ -168,7 +174,7 @@ def _render_markdown(pkg: dict[str, Any]) -> str:
             "_Recording an approval stops the workflow. Relay never executes changes._",
         ]
     )
-    return "\n".join(lines) + "\n"
+    return "\n".join(line.rstrip() for line in lines) + "\n"
 
 
 def safe_text(value):
@@ -224,8 +230,9 @@ def get_planner():
 
 
 def get_verifier():
-    """Person 3 returns explicit independent gate verdicts. Absence never permits approval."""
-    return
+    from .verification import verify_candidate
+
+    return verify_candidate
 
 
 async def invoke(fn, *args):
@@ -673,7 +680,7 @@ def automatic_plan(incident_id, model=None):
         return result
 
 
-def plan_offline(report, model=None, verifier=None):
+def plan_offline(report, model=None, verifier=get_verifier()):
     """Use the same committed job, trace and serialization path as HTTP, without starting a server."""
     from tempfile import TemporaryDirectory
     from pathlib import Path

@@ -2,7 +2,7 @@
   {
     "seq": 1,
     "event_type": "planning_started",
-    "created_at": "2026-12-27T06:32:13.732999+00:00",
+    "created_at": "2026-12-27T06:38:46.563990+00:00",
     "detail": {
       "version": 1
     }
@@ -10,11 +10,11 @@
   {
     "seq": 2,
     "event_type": "planning_visit",
-    "created_at": "2026-12-27T06:32:13.740714+00:00",
+    "created_at": "2026-12-27T06:38:46.569916+00:00",
     "detail": {
       "node": "eligibility",
-      "at": "2026-12-27T06:32:13.735919Z",
-      "duration_ms": 0.008,
+      "at": "2026-12-27T06:38:46.565205Z",
+      "duration_ms": 0.006,
       "candidate_id": null,
       "check": "Check evidence scope and four diagnostic gates",
       "evidence_ids": [
@@ -36,11 +36,11 @@
   {
     "seq": 3,
     "event_type": "planning_visit",
-    "created_at": "2026-12-27T06:32:13.740813+00:00",
+    "created_at": "2026-12-27T06:38:46.570024+00:00",
     "detail": {
       "node": "catalog",
-      "at": "2026-12-27T06:32:13.736359Z",
-      "duration_ms": 0.088,
+      "at": "2026-12-27T06:38:46.565572Z",
+      "duration_ms": 0.043,
       "candidate_id": null,
       "check": "Match mechanism to allowed action",
       "evidence_ids": [
@@ -62,11 +62,11 @@
   {
     "seq": 4,
     "event_type": "planning_visit",
-    "created_at": "2026-12-27T06:32:13.740822+00:00",
+    "created_at": "2026-12-27T06:38:46.570032+00:00",
     "detail": {
       "node": "constraints",
-      "at": "2026-12-27T06:32:13.736511Z",
-      "duration_ms": 0.001,
+      "at": "2026-12-27T06:38:46.565711Z",
+      "duration_ms": 0.0,
       "candidate_id": "quota-restore",
       "check": "Check reviewer policy, prerequisites and coverage",
       "evidence_ids": [
@@ -82,11 +82,11 @@
   {
     "seq": 5,
     "event_type": "planning_visit",
-    "created_at": "2026-12-27T06:32:13.740828+00:00",
+    "created_at": "2026-12-27T06:38:46.570038+00:00",
     "detail": {
       "node": "risk_and_impact",
-      "at": "2026-12-27T06:32:13.736516Z",
-      "duration_ms": 0.001,
+      "at": "2026-12-27T06:38:46.565715Z",
+      "duration_ms": 0.0,
       "candidate_id": "quota-restore",
       "check": "Identify exposure and failure mode",
       "evidence_ids": [
@@ -95,18 +95,18 @@
         "E01"
       ],
       "result": "provisional",
-      "reason": "Confirmed dependency path: scan-feed \u2192 scan-ingest \u2192 tracking-view A release burst can saturate the consumer.",
+      "reason": "Confirmed dependency path: scan-feed → scan-ingest → tracking-view A release burst can saturate the consumer.",
       "next_action": "replay"
     }
   },
   {
     "seq": 6,
     "event_type": "planning_visit",
-    "created_at": "2026-12-27T06:32:13.740834+00:00",
+    "created_at": "2026-12-27T06:38:46.570044+00:00",
     "detail": {
       "node": "constraints",
-      "at": "2026-12-27T06:32:13.736518Z",
-      "duration_ms": 0.001,
+      "at": "2026-12-27T06:38:46.565717Z",
+      "duration_ms": 0.0,
       "candidate_id": "quota-paced",
       "check": "Check reviewer policy, prerequisites and coverage",
       "evidence_ids": [
@@ -122,10 +122,10 @@
   {
     "seq": 7,
     "event_type": "planning_visit",
-    "created_at": "2026-12-27T06:32:13.740840+00:00",
+    "created_at": "2026-12-27T06:38:46.570049+00:00",
     "detail": {
       "node": "risk_and_impact",
-      "at": "2026-12-27T06:32:13.736521Z",
+      "at": "2026-12-27T06:38:46.565719Z",
       "duration_ms": 0.0,
       "candidate_id": "quota-paced",
       "check": "Identify exposure and failure mode",
@@ -135,18 +135,18 @@
         "E01"
       ],
       "result": "provisional",
-      "reason": "Confirmed dependency path: scan-feed \u2192 scan-ingest \u2192 tracking-view A release burst can saturate the consumer.",
+      "reason": "Confirmed dependency path: scan-feed → scan-ingest → tracking-view A release burst can saturate the consumer.",
       "next_action": "replay"
     }
   },
   {
     "seq": 8,
     "event_type": "planning_visit",
-    "created_at": "2026-12-27T06:32:13.740845+00:00",
+    "created_at": "2026-12-27T06:38:46.570054+00:00",
     "detail": {
       "node": "replay",
-      "at": "2026-12-27T06:32:13.737946Z",
-      "duration_ms": 1.154,
+      "at": "2026-12-27T06:38:46.567189Z",
+      "duration_ms": 1.215,
       "candidate_id": "quota-restore",
       "check": "Compare baseline and candidate on identical inputs",
       "evidence_ids": [
@@ -162,11 +162,11 @@
   {
     "seq": 9,
     "event_type": "planning_visit",
-    "created_at": "2026-12-27T06:32:13.740850+00:00",
+    "created_at": "2026-12-27T06:38:46.570059+00:00",
     "detail": {
       "node": "replay",
-      "at": "2026-12-27T06:32:13.739041Z",
-      "duration_ms": 1.09,
+      "at": "2026-12-27T06:38:46.568306Z",
+      "duration_ms": 1.109,
       "candidate_id": "quota-paced",
       "check": "Compare baseline and candidate on identical inputs",
       "evidence_ids": [
@@ -182,11 +182,11 @@
   {
     "seq": 10,
     "event_type": "planning_visit",
-    "created_at": "2026-12-27T06:32:13.740855+00:00",
+    "created_at": "2026-12-27T06:38:46.570064+00:00",
     "detail": {
       "node": "verify",
-      "at": "2026-12-27T06:32:13.739194Z",
-      "duration_ms": 0.001,
+      "at": "2026-12-27T06:38:46.568459Z",
+      "duration_ms": 0.0,
       "candidate_id": "quota-restore",
       "check": "Require independent evidence, impact, risk, rollback and replay checks",
       "evidence_ids": [
@@ -202,10 +202,10 @@
   {
     "seq": 11,
     "event_type": "planning_visit",
-    "created_at": "2026-12-27T06:32:13.740860+00:00",
+    "created_at": "2026-12-27T06:38:46.570069+00:00",
     "detail": {
       "node": "verify",
-      "at": "2026-12-27T06:32:13.739198Z",
+      "at": "2026-12-27T06:38:46.568464Z",
       "duration_ms": 0.001,
       "candidate_id": "quota-paced",
       "check": "Require independent evidence, impact, risk, rollback and replay checks",
@@ -222,11 +222,11 @@
   {
     "seq": 12,
     "event_type": "planning_visit",
-    "created_at": "2026-12-27T06:32:13.740876+00:00",
+    "created_at": "2026-12-27T06:38:46.570088+00:00",
     "detail": {
       "node": "rank",
-      "at": "2026-12-27T06:32:13.739344Z",
-      "duration_ms": 0.005,
+      "at": "2026-12-27T06:38:46.568603Z",
+      "duration_ms": 0.003,
       "candidate_id": null,
       "check": "Compare verified coverage, replay and blockers",
       "evidence_ids": [
@@ -248,10 +248,10 @@
   {
     "seq": 13,
     "event_type": "planning_visit",
-    "created_at": "2026-12-27T06:32:13.740882+00:00",
+    "created_at": "2026-12-27T06:38:46.570095+00:00",
     "detail": {
       "node": "package",
-      "at": "2026-12-27T06:32:13.739641Z",
+      "at": "2026-12-27T06:38:46.568889Z",
       "duration_ms": 0.002,
       "candidate_id": null,
       "check": "Freeze proposal and stop",
@@ -274,7 +274,7 @@
   {
     "seq": 14,
     "event_type": "replay_completed",
-    "created_at": "2026-12-27T06:32:13.740889+00:00",
+    "created_at": "2026-12-27T06:38:46.570101+00:00",
     "detail": {
       "result": "passed"
     }
@@ -282,11 +282,11 @@
   {
     "seq": 15,
     "event_type": "package_created",
-    "created_at": "2026-12-27T06:32:13.741031+00:00",
+    "created_at": "2026-12-27T06:38:46.570239+00:00",
     "detail": {
       "version": 1,
       "status": "blocked",
-      "sha256": "7501caf5770d0fe6eb45136ad9556ad81fba00b3288bd6fc2ef80552a0b712b9"
+      "sha256": "a514791f144f94ad87e62b978086954e1609bbfed7286a6b6c6978b3fcdb42d3"
     }
   }
 ]

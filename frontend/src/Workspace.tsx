@@ -1,3 +1,4 @@
+import Approval from './Approval'
 import InvestigationMap from './InvestigationMap'
 import {
   AgentFlow,
@@ -527,7 +528,7 @@ function RunView({
         ))}
       </div>
       <div className="tabs">
-        {['Diagnosis', 'Evidence', 'Timeline', 'Investigation log', 'Review'].map((x) => (
+        {['Diagnosis', 'Evidence', 'Timeline', 'Investigation log', 'Remediation', 'Review'].map((x) => (
           <button
             key={x}
             className={tab === x ? 'active' : ''}
@@ -555,6 +556,7 @@ function RunView({
             .filter((v) => v.method === 'fresh_context_adversarial_review')}
         />
       )}
+      {tab === 'Remediation' && <Approval key={r.id} incident={r.id} jump={jump} />}
       {tab === 'Timeline' && (
         <div className="layout">
           <section className="card chronology">
@@ -589,6 +591,7 @@ function RunView({
           <div className="layout">
             <div className="stack">
               <section className="card diagnosis">
+                <button className="outline" style={{marginBottom:12}} onClick={()=>setTab('Remediation')}>View remediation &amp; approval →</button>
                 <div className="line">
                   <span className="kicker">
                     <Activity />
@@ -878,6 +881,7 @@ function RunView({
       {tab === 'Review' && (
         <section className="card">
           <h3>Review the diagnosis</h3>
+          <button className="outline" onClick={()=>setTab('Remediation')}>Open remediation package</button>
           <p>
             This records feedback in Relay. No changes are applied to shipment
             systems.

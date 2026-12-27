@@ -92,6 +92,7 @@ class Package(Contract):
     status: Literal["ready", "blocked", "needs_evidence", "closed"]
     summary: str
     causes: list[str]
+    diagnoses: list[dict]
     evidence_ids: list[str]
     selected_candidate_id: str | None
     candidates: list[Option]
@@ -916,6 +917,15 @@ class Planning:
             status=status,
             summary=summary,
             causes=list(self.proofs),
+            diagnoses=[
+                dict(
+                    cause=p["title"],
+                    confidence=p["report"]["confidence"]["status"],
+                    path=p["report"]["dependency_path"],
+                    evidence_ids=p["ordered_ids"],
+                )
+                for p in self.proofs.values()
+            ],
             evidence_ids=sorted(self.rows),
             selected_candidate_id=best.candidate_id if approved else None,
             candidates=self.options,
