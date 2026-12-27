@@ -1,0 +1,569 @@
+{
+  "$defs": {
+    "Edit": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "string"
+        },
+        "base_sha256": {
+          "title": "Base Sha256",
+          "type": "string"
+        },
+        "before": {
+          "title": "Before",
+          "type": "string"
+        },
+        "after": {
+          "title": "After",
+          "type": "string"
+        },
+        "reverse": {
+          "title": "Reverse",
+          "type": "string"
+        },
+        "evidence_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "rationale": {
+          "title": "Rationale",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "revision",
+        "base_sha256",
+        "before",
+        "after",
+        "reverse",
+        "evidence_ids",
+        "rationale"
+      ],
+      "title": "Edit",
+      "type": "object"
+    },
+    "Option": {
+      "additionalProperties": false,
+      "properties": {
+        "candidate_id": {
+          "title": "Candidate Id",
+          "type": "string"
+        },
+        "cause": {
+          "title": "Cause",
+          "type": "string"
+        },
+        "action": {
+          "title": "Action",
+          "type": "string"
+        },
+        "component": {
+          "title": "Component",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "repair",
+            "containment"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "evidence_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "change": {
+          "title": "Change",
+          "type": "string"
+        },
+        "risk": {
+          "title": "Risk",
+          "type": "string"
+        },
+        "impact": {
+          "title": "Impact",
+          "type": "string"
+        },
+        "validation": {
+          "title": "Validation",
+          "type": "string"
+        },
+        "rollback": {
+          "title": "Rollback",
+          "type": "string"
+        },
+        "prerequisite": {
+          "title": "Prerequisite",
+          "type": "string"
+        },
+        "source": {
+          "default": "catalog",
+          "enum": [
+            "catalog",
+            "gemini_assisted"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "observed": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object"
+          },
+          "title": "Observed",
+          "type": "object"
+        },
+        "assumptions": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Assumptions",
+          "type": "array"
+        },
+        "parameters": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Parameters",
+          "type": "object"
+        },
+        "blockers": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Blockers",
+          "type": "array"
+        },
+        "remaining_causes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Remaining Causes",
+          "type": "array"
+        },
+        "replay": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReplayResult"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "gates": {
+          "additionalProperties": {
+            "enum": [
+              "pass",
+              "fail",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "title": "Gates",
+          "type": "object"
+        },
+        "diff": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Edit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "verified": {
+          "default": false,
+          "title": "Verified",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "candidate_id",
+        "cause",
+        "action",
+        "component",
+        "kind",
+        "evidence_ids",
+        "change",
+        "risk",
+        "impact",
+        "validation",
+        "rollback",
+        "prerequisite"
+      ],
+      "title": "Option",
+      "type": "object"
+    },
+    "ReplayResult": {
+      "additionalProperties": false,
+      "properties": {
+        "candidate_id": {
+          "title": "Candidate Id",
+          "type": "string"
+        },
+        "fixture": {
+          "title": "Fixture",
+          "type": "string"
+        },
+        "seed": {
+          "default": 0,
+          "title": "Seed",
+          "type": "integer"
+        },
+        "input_hash": {
+          "title": "Input Hash",
+          "type": "string"
+        },
+        "fixture_hash": {
+          "title": "Fixture Hash",
+          "type": "string"
+        },
+        "baseline": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Baseline"
+        },
+        "candidate": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Candidate"
+        },
+        "window": {
+          "title": "Window",
+          "type": "string"
+        },
+        "invariants": {
+          "additionalProperties": {
+            "type": "boolean"
+          },
+          "title": "Invariants",
+          "type": "object"
+        },
+        "limitations": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Limitations",
+          "type": "array"
+        },
+        "result": {
+          "default": "unsupported",
+          "enum": [
+            "passed",
+            "failed",
+            "timeout",
+            "unsupported",
+            "skipped"
+          ],
+          "title": "Result",
+          "type": "string"
+        },
+        "reason": {
+          "default": "Unsupported fixture or parameters",
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "candidate_id",
+        "fixture",
+        "input_hash",
+        "fixture_hash",
+        "window",
+        "limitations"
+      ],
+      "title": "ReplayResult",
+      "type": "object"
+    },
+    "Visit": {
+      "additionalProperties": false,
+      "properties": {
+        "node": {
+          "title": "Node",
+          "type": "string"
+        },
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "duration_ms": {
+          "title": "Duration Ms",
+          "type": "number"
+        },
+        "candidate_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Candidate Id"
+        },
+        "check": {
+          "title": "Check",
+          "type": "string"
+        },
+        "evidence_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "result": {
+          "title": "Result",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "next_action": {
+          "title": "Next Action",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node",
+        "at",
+        "duration_ms",
+        "candidate_id",
+        "check",
+        "evidence_ids",
+        "result",
+        "reason",
+        "next_action"
+      ],
+      "title": "Visit",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": 2,
+      "default": 2,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "incident_id": {
+      "title": "Incident Id",
+      "type": "string"
+    },
+    "report_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Report Sha256",
+      "type": "string"
+    },
+    "version": {
+      "title": "Version",
+      "type": "integer"
+    },
+    "parent_plan_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Parent Plan Id"
+    },
+    "constraints": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Constraints",
+      "type": "array"
+    },
+    "status": {
+      "enum": [
+        "ready",
+        "blocked",
+        "needs_evidence",
+        "closed"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "summary": {
+      "title": "Summary",
+      "type": "string"
+    },
+    "causes": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Causes",
+      "type": "array"
+    },
+    "evidence_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Evidence Ids",
+      "type": "array"
+    },
+    "selected_candidate_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Selected Candidate Id"
+    },
+    "candidates": {
+      "items": {
+        "$ref": "#/$defs/Option"
+      },
+      "title": "Candidates",
+      "type": "array"
+    },
+    "evidence_requests": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Evidence Requests",
+      "type": "array"
+    },
+    "sequence": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Sequence",
+      "type": "array"
+    },
+    "trace": {
+      "items": {
+        "$ref": "#/$defs/Visit"
+      },
+      "title": "Trace",
+      "type": "array"
+    },
+    "usage": {
+      "additionalProperties": true,
+      "title": "Usage",
+      "type": "object"
+    },
+    "verified_by_server": {
+      "title": "Verified By Server",
+      "type": "boolean"
+    },
+    "gates": {
+      "additionalProperties": true,
+      "title": "Gates",
+      "type": "object"
+    },
+    "replay": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ReplayResult"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "action": {
+      "title": "Action",
+      "type": "string"
+    },
+    "change": {
+      "title": "Change",
+      "type": "string"
+    },
+    "impact": {
+      "title": "Impact",
+      "type": "string"
+    },
+    "risk": {
+      "title": "Risk",
+      "type": "string"
+    },
+    "validation": {
+      "title": "Validation",
+      "type": "string"
+    },
+    "rollback": {
+      "title": "Rollback",
+      "type": "string"
+    },
+    "remediation_writes": {
+      "const": 0,
+      "default": 0,
+      "title": "Remediation Writes",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "incident_id",
+    "report_sha256",
+    "version",
+    "parent_plan_id",
+    "constraints",
+    "status",
+    "summary",
+    "causes",
+    "evidence_ids",
+    "selected_candidate_id",
+    "candidates",
+    "evidence_requests",
+    "sequence",
+    "trace",
+    "usage",
+    "verified_by_server",
+    "gates",
+    "replay",
+    "action",
+    "change",
+    "impact",
+    "risk",
+    "validation",
+    "rollback"
+  ],
+  "title": "Package",
+  "type": "object"
+}

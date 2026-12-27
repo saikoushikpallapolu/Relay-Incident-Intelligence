@@ -73,7 +73,7 @@ NUM = {
     "get_cloud_health": "regional_errors affected_zones",
     "get_access_audit": "expired_keys denied_requests",
     "get_infrastructure": "workers_before workers_after pending_tasks",
-    "get_quota_history": "previous_quota current_quota",
+    "get_quota_history": "previous_quota current_quota rate_period_s worker_capacity_per_s arrivals_per_s pending_records retries_per_item",
     "get_api_metrics": "request_rate baseline_request_rate",
     "get_retry_history": "retry_amplification_ratio",
     "get_quality_checks": "duplicate_events missing_scan_ids rejected_rows",
@@ -186,7 +186,10 @@ def project(tool, raw, event_time=None):
             counts, _ = norm._extract_status_counts_from_dict(raw)
             if counts:
                 data["status_counts"] = {str(k): v for k, v in counts.items()}
-    if tool == "get_quota_history" and TOOLS[tool] <= data.keys():
+    if (
+        tool == "get_quota_history"
+        and {"previous_quota", "current_quota"} <= data.keys()
+    ):
         data["quota_reduced"] = data["previous_quota"] > data["current_quota"]
     if tool == "get_retry_history" and data:
         data["retry_storm"] = (

@@ -1,0 +1,292 @@
+[
+  {
+    "seq": 1,
+    "event_type": "planning_started",
+    "created_at": "2026-12-27T06:32:13.732999+00:00",
+    "detail": {
+      "version": 1
+    }
+  },
+  {
+    "seq": 2,
+    "event_type": "planning_visit",
+    "created_at": "2026-12-27T06:32:13.740714+00:00",
+    "detail": {
+      "node": "eligibility",
+      "at": "2026-12-27T06:32:13.735919Z",
+      "duration_ms": 0.008,
+      "candidate_id": null,
+      "check": "Check evidence scope and four diagnostic gates",
+      "evidence_ids": [
+        "E01",
+        "E02",
+        "E03",
+        "E04",
+        "E05",
+        "E06",
+        "E07",
+        "E08",
+        "E09"
+      ],
+      "result": "supported",
+      "reason": "quota",
+      "next_action": "catalog"
+    }
+  },
+  {
+    "seq": 3,
+    "event_type": "planning_visit",
+    "created_at": "2026-12-27T06:32:13.740813+00:00",
+    "detail": {
+      "node": "catalog",
+      "at": "2026-12-27T06:32:13.736359Z",
+      "duration_ms": 0.088,
+      "candidate_id": null,
+      "check": "Match mechanism to allowed action",
+      "evidence_ids": [
+        "E01",
+        "E02",
+        "E03",
+        "E04",
+        "E05",
+        "E06",
+        "E07",
+        "E08",
+        "E09"
+      ],
+      "result": "2",
+      "reason": "Only proof-linked actions are eligible.",
+      "next_action": "constraints"
+    }
+  },
+  {
+    "seq": 4,
+    "event_type": "planning_visit",
+    "created_at": "2026-12-27T06:32:13.740822+00:00",
+    "detail": {
+      "node": "constraints",
+      "at": "2026-12-27T06:32:13.736511Z",
+      "duration_ms": 0.001,
+      "candidate_id": "quota-restore",
+      "check": "Check reviewer policy, prerequisites and coverage",
+      "evidence_ids": [
+        "E05",
+        "E04",
+        "E01"
+      ],
+      "result": "eligible",
+      "reason": "Provider authorization and comparable worker capacity. Obtain the deployed limiter file, revision and hash for a precise diff.",
+      "next_action": "risk_and_impact"
+    }
+  },
+  {
+    "seq": 5,
+    "event_type": "planning_visit",
+    "created_at": "2026-12-27T06:32:13.740828+00:00",
+    "detail": {
+      "node": "risk_and_impact",
+      "at": "2026-12-27T06:32:13.736516Z",
+      "duration_ms": 0.001,
+      "candidate_id": "quota-restore",
+      "check": "Identify exposure and failure mode",
+      "evidence_ids": [
+        "E05",
+        "E04",
+        "E01"
+      ],
+      "result": "provisional",
+      "reason": "Confirmed dependency path: scan-feed \u2192 scan-ingest \u2192 tracking-view A release burst can saturate the consumer.",
+      "next_action": "replay"
+    }
+  },
+  {
+    "seq": 6,
+    "event_type": "planning_visit",
+    "created_at": "2026-12-27T06:32:13.740834+00:00",
+    "detail": {
+      "node": "constraints",
+      "at": "2026-12-27T06:32:13.736518Z",
+      "duration_ms": 0.001,
+      "candidate_id": "quota-paced",
+      "check": "Check reviewer policy, prerequisites and coverage",
+      "evidence_ids": [
+        "E05",
+        "E04",
+        "E01"
+      ],
+      "result": "eligible",
+      "reason": "Provider authorization and comparable worker capacity. Obtain the deployed limiter file, revision and hash for a precise diff.",
+      "next_action": "risk_and_impact"
+    }
+  },
+  {
+    "seq": 7,
+    "event_type": "planning_visit",
+    "created_at": "2026-12-27T06:32:13.740840+00:00",
+    "detail": {
+      "node": "risk_and_impact",
+      "at": "2026-12-27T06:32:13.736521Z",
+      "duration_ms": 0.0,
+      "candidate_id": "quota-paced",
+      "check": "Identify exposure and failure mode",
+      "evidence_ids": [
+        "E05",
+        "E04",
+        "E01"
+      ],
+      "result": "provisional",
+      "reason": "Confirmed dependency path: scan-feed \u2192 scan-ingest \u2192 tracking-view A release burst can saturate the consumer.",
+      "next_action": "replay"
+    }
+  },
+  {
+    "seq": 8,
+    "event_type": "planning_visit",
+    "created_at": "2026-12-27T06:32:13.740845+00:00",
+    "detail": {
+      "node": "replay",
+      "at": "2026-12-27T06:32:13.737946Z",
+      "duration_ms": 1.154,
+      "candidate_id": "quota-restore",
+      "check": "Compare baseline and candidate on identical inputs",
+      "evidence_ids": [
+        "E05",
+        "E04",
+        "E01"
+      ],
+      "result": "failed",
+      "reason": "Failed checks: headroom",
+      "next_action": "verify"
+    }
+  },
+  {
+    "seq": 9,
+    "event_type": "planning_visit",
+    "created_at": "2026-12-27T06:32:13.740850+00:00",
+    "detail": {
+      "node": "replay",
+      "at": "2026-12-27T06:32:13.739041Z",
+      "duration_ms": 1.09,
+      "candidate_id": "quota-paced",
+      "check": "Compare baseline and candidate on identical inputs",
+      "evidence_ids": [
+        "E05",
+        "E04",
+        "E01"
+      ],
+      "result": "passed",
+      "reason": "All fixture checks passed",
+      "next_action": "verify"
+    }
+  },
+  {
+    "seq": 10,
+    "event_type": "planning_visit",
+    "created_at": "2026-12-27T06:32:13.740855+00:00",
+    "detail": {
+      "node": "verify",
+      "at": "2026-12-27T06:32:13.739194Z",
+      "duration_ms": 0.001,
+      "candidate_id": "quota-restore",
+      "check": "Require independent evidence, impact, risk, rollback and replay checks",
+      "evidence_ids": [
+        "E05",
+        "E04",
+        "E01"
+      ],
+      "result": "blocked",
+      "reason": "Failed checks: headroom",
+      "next_action": "rank"
+    }
+  },
+  {
+    "seq": 11,
+    "event_type": "planning_visit",
+    "created_at": "2026-12-27T06:32:13.740860+00:00",
+    "detail": {
+      "node": "verify",
+      "at": "2026-12-27T06:32:13.739198Z",
+      "duration_ms": 0.001,
+      "candidate_id": "quota-paced",
+      "check": "Require independent evidence, impact, risk, rollback and replay checks",
+      "evidence_ids": [
+        "E05",
+        "E04",
+        "E01"
+      ],
+      "result": "blocked",
+      "reason": "Independent verification required.",
+      "next_action": "rank"
+    }
+  },
+  {
+    "seq": 12,
+    "event_type": "planning_visit",
+    "created_at": "2026-12-27T06:32:13.740876+00:00",
+    "detail": {
+      "node": "rank",
+      "at": "2026-12-27T06:32:13.739344Z",
+      "duration_ms": 0.005,
+      "candidate_id": null,
+      "check": "Compare verified coverage, replay and blockers",
+      "evidence_ids": [
+        "E01",
+        "E02",
+        "E03",
+        "E04",
+        "E05",
+        "E06",
+        "E07",
+        "E08",
+        "E09"
+      ],
+      "result": "no verified option",
+      "reason": "Unverified options remain review notes only.",
+      "next_action": "package"
+    }
+  },
+  {
+    "seq": 13,
+    "event_type": "planning_visit",
+    "created_at": "2026-12-27T06:32:13.740882+00:00",
+    "detail": {
+      "node": "package",
+      "at": "2026-12-27T06:32:13.739641Z",
+      "duration_ms": 0.002,
+      "candidate_id": null,
+      "check": "Freeze proposal and stop",
+      "evidence_ids": [
+        "E01",
+        "E02",
+        "E03",
+        "E04",
+        "E05",
+        "E06",
+        "E07",
+        "E08",
+        "E09"
+      ],
+      "result": "blocked",
+      "reason": "No candidate is cleared for approval. Request 166.667/s and pace admission at 126.25 unique records/s. Independent verification required.",
+      "next_action": "stop"
+    }
+  },
+  {
+    "seq": 14,
+    "event_type": "replay_completed",
+    "created_at": "2026-12-27T06:32:13.740889+00:00",
+    "detail": {
+      "result": "passed"
+    }
+  },
+  {
+    "seq": 15,
+    "event_type": "package_created",
+    "created_at": "2026-12-27T06:32:13.741031+00:00",
+    "detail": {
+      "version": 1,
+      "status": "blocked",
+      "sha256": "7501caf5770d0fe6eb45136ad9556ad81fba00b3288bd6fc2ef80552a0b712b9"
+    }
+  }
+]

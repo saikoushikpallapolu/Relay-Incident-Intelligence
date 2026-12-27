@@ -40,6 +40,7 @@ def test_private_storage(tmp_path, monkeypatch):
                 r = client.post(path, json={})
                 assert r.status_code == 202, r.text
                 p = r.json()
+                assert run["planning"] == p
                 url = p["status_url"]
                 assert client.get(url).status_code == 200
                 assert client.post(path, json={}).json() == p

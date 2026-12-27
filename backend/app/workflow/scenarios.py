@@ -255,6 +255,12 @@ def simulate(case="quota", site="MEM", withhold=False, volume=1840):
         10 if case == "late" else 21,
         previous_quota=10000,
         current_quota=quota,
+        # Explicit synthetic load assumptions. Incoming requests include queued retries.
+        rate_period_s=60,
+        arrivals_per_s=100,
+        worker_capacity_per_s=135,
+        pending_records=volume if throttled else 0,
+        retries_per_item=0,
     )
     if withhold:
         obs["get_quota_history"].data = {}

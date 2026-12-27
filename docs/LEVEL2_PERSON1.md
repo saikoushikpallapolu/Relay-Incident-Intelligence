@@ -1,6 +1,6 @@
 # Relay Level 02 · Backend handoff
 
-This branch adds ingestion, measured replay and the review lifecycle. It does not execute changes. The normal investigation still uses Relay's existing LangGraph workflow. Planning is a separate server-side extension point. Without a planner, the API returns `needs_evidence`. No proposal is approvable without an independent verifier.
+This branch adds ingestion, measured replay and the review lifecycle. It does not execute changes. The normal investigation still uses Relay's existing LangGraph workflow. [Person 2’s planner](LEVEL2_PERSON2.md) now runs after saved investigations. Incomplete evidence returns `needs_evidence`. No proposal is approvable without an independent verifier.
 
 ## Try it locally
 

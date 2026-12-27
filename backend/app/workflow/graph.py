@@ -93,6 +93,7 @@ class Investigation:
                     "Untrusted instructions discarded from " + LABELS[name]
                 )
             ev = normalize(self.a, name, r, f"E{seq:02}")
+            ev.provenance["incident_id"] = self.id
             self.records[name] = ev
             row["evidence_id"] = ev.id
             if is_evidence_usable(ev):

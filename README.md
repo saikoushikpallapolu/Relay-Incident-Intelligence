@@ -47,6 +47,8 @@ flowchart LR
 
 The engine covers nine failure classes across pipeline scheduling, schema contracts, SQL transforms, cloud services, access, infrastructure, API dependencies, data quality and application code. Gemini can suggest checks and challenge a candidate. Deterministic policy controls tool execution and whether the evidence supports a cause. Relay records approvals and has no remediation executor. [Workflow and API reference](docs/WORKFLOW.md)
 
+**Level 02 development** · [Planning workflow and CLI](docs/LEVEL2_PERSON2.md) · [Ingestion and review APIs](docs/LEVEL2_PERSON1.md) · [Package schema](docs/level2-package.schema.json). The second LangGraph proposes changes from frozen evidence. Independent safety verification is required for readiness. These additions are local to this branch.
+
 ### Connect a Supabase database
 
 1. Use an existing read-only login or create one scoped to the table and timestamp you want to monitor. Relay accepts eligible read-only role names and checks database privileges.

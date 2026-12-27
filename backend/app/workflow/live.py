@@ -71,6 +71,7 @@ class Line:
 
     def configure(self, fault):
         # Controls affect the processing path, never the reported diagnosis.
+        self.worker_capacity = 32
         self.rate = 9 if fault in ("quota", "compound") else 48
         self.load = 72 if fault == "burst" else 24
         self.online = fault != "outage"
@@ -161,7 +162,8 @@ class Line:
                 if not event.get("scanCode"):
                     stats["invalid"] += 1
                     continue
-                accepted.append((sid,))
+                if len(accepted)<self.worker_capacity:
+                    accepted.append((sid,))
         db.executemany("update scans set published=1 where id=?", accepted)
         db.execute("delete from scans where published=1 and tick<?", (t - 30,))
         db.commit()
@@ -282,6 +284,11 @@ class Line:
             cause,
             previous_quota=48,
             current_quota=self.rate,
+            rate_period_s=1,
+            worker_capacity_per_s=self.worker_capacity,
+            arrivals_per_s=self.load,
+            pending_records=self.pending,
+            retries_per_item=0,
         )
         if self.hide:
             del obs["get_quota_history"]
@@ -385,7 +392,7 @@ class Line:
                 on_step=lambda entry: self.log(entry["step"], entry["detail"], "agent"),
             )
             r["source"] = "Live simulation"
-            self.result = await asyncio.to_thread(save, r)
+            self.result = await asyncio.to_thread(save, r, model) if model else await asyncio.to_thread(save, r)
             self.phase = "Diagnosed" if r["root_causes"] else "Inconclusive"
             self.log(
                 "Report ready",

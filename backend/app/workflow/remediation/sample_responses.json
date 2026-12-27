@@ -1,24 +1,266 @@
 {
   "ready": {
-    "plan_id": "PLAN-5FF970AA84B7",
-    "incident_id": "INC-AAA111",
+    "plan_id": "PLAN-B34E3A3D5252",
+    "incident_id": "INC-D1A8A05862",
     "version": 1,
     "parent_plan_id": null,
     "status": "ready",
     "review_state": "pending_review",
-    "report_sha256": "b1fba87a49a838cab7451d5462f3ed2daeffbf3134e5234890a83ff1cfa3062c",
-    "package_sha256": "566edfb029203988d153bf5d23e5a325ad7a687cc9d324fab02fd2fe15710e7b",
-    "created_at": "2026-12-27T06:19:45.649756+00:00",
+    "report_sha256": "45e1b5cf634499dad63a014d1ee9d69948f89cabcd743c455843ee32981aaabf",
+    "package_sha256": "81ab6430c3778d3b420e620b79e7bdb46557829a7688fb8937f3d59636c90213",
+    "created_at": "2026-12-27T06:32:13.751944+00:00",
     "package": {
-      "action": "restore_contract",
-      "causes": [
-        "schema"
+      "action": "pace_queue",
+      "candidates": [
+        {
+          "action": "pace_queue",
+          "assumptions": [
+            "Synthetic fixture only. No live infrastructure changes.",
+            "FIFO fluid model. Initial age unknown, measured from replay start.",
+            "Retries consume provider quota. Workers deduplicate. No competing clients."
+          ],
+          "blockers": [],
+          "candidate_id": "quota-paced",
+          "cause": "quota",
+          "change": "Request 166.667/s and pace admission at 126.25 unique records/s.",
+          "component": "scan-feed",
+          "diff": null,
+          "evidence_ids": [
+            "E05",
+            "E04",
+            "E01"
+          ],
+          "gates": {
+            "evidence": "pass",
+            "impact": "pass",
+            "replay": "pass",
+            "risk": "pass",
+            "rollback": "pass"
+          },
+          "impact": "Confirmed dependency path: scan-feed \u2192 scan-ingest \u2192 tracking-view Synthetic five-minute backlog: 21840.0 baseline, 0.0 proposed. Peak excess demand: 0.0/s. First drained at 71s.",
+          "kind": "repair",
+          "observed": {
+            "E01": {
+              "affected_updates": 1840.0,
+              "baseline": 10000.0,
+              "lag_min": 14.0,
+              "throughput": 2000.0
+            },
+            "E04": {
+              "cloud_timeouts": 0.0,
+              "crashes": 0.0,
+              "evictions": 0.0,
+              "invalid_records": 0.0,
+              "missing_fields": 0.0,
+              "query_errors": 0.0,
+              "rejected_auth": 0.0,
+              "service_errors": 0.0,
+              "stalled_runs": 0.0,
+              "throttled": 8000.0
+            },
+            "E05": {
+              "arrivals_per_s": 100.0,
+              "current_quota": 2000.0,
+              "pending_records": 1840.0,
+              "previous_quota": 10000.0,
+              "rate_period_s": 60.0,
+              "retries_per_item": 0.0,
+              "worker_capacity_per_s": 135.0
+            }
+          },
+          "parameters": {
+            "admission_per_s": 126.25,
+            "arrivals_per_s": 100.0,
+            "current_per_s": 33.333333333333336,
+            "pending_records": 1840.0,
+            "quota_per_s": 166.66666666666666,
+            "retries_per_item": 0.0,
+            "worker_capacity_per_s": 135.0
+          },
+          "prerequisite": "Provider authorization and comparable worker capacity. Obtain the deployed limiter file, revision and hash for a precise diff.",
+          "remaining_causes": [],
+          "replay": {
+            "baseline": {
+              "attempts": 10000.000000000004,
+              "backlog": 21840.000000000036,
+              "completed": 10000.000000000004,
+              "conserved": true,
+              "drain_s": null,
+              "duplicates": 0,
+              "failed_attempts": 0.0,
+              "min_headroom_per_s": 101.66666666666666,
+              "peak_overload_per_s": 0.0,
+              "peak_pending_age_s": 219
+            },
+            "candidate": {
+              "attempts": 31840.0,
+              "backlog": 0.0,
+              "completed": 31840.0,
+              "conserved": true,
+              "drain_s": 71,
+              "duplicates": 0,
+              "failed_attempts": 0.0,
+              "min_headroom_per_s": 8.75,
+              "peak_overload_per_s": 0.0,
+              "peak_pending_age_s": 15
+            },
+            "candidate_id": "quota-paced",
+            "fixture": "queue-v1",
+            "fixture_hash": "407150e2b1fbb0872302e6bc85060a7290a0966f1797d5464228af2533596349",
+            "input_hash": "5bb5db3bf3a04e162ec170a9fe9a4e871256eef5558576669f43c1042188296b",
+            "invariants": {
+              "conservation": true,
+              "drained": true,
+              "headroom": true,
+              "retries_not_increased": true
+            },
+            "limitations": [
+              "Synthetic fixture only. No live infrastructure changes.",
+              "FIFO fluid model. Initial age unknown, measured from replay start.",
+              "Retries consume provider quota. Workers deduplicate. No competing clients."
+            ],
+            "reason": "All fixture checks passed",
+            "result": "passed",
+            "seed": 0,
+            "window": "300 seconds"
+          },
+          "risk": "A release burst can saturate the consumer.",
+          "rollback": "Restore 33.3333 requests/s and the saved admission policy if errors rise or headroom disappears.",
+          "source": "catalog",
+          "validation": "Over five minutes check queue age, unique completions, 429s and worker headroom.",
+          "verified": true
+        },
+        {
+          "action": "pace_queue",
+          "assumptions": [
+            "Synthetic fixture only. No live infrastructure changes.",
+            "FIFO fluid model. Initial age unknown, measured from replay start.",
+            "Retries consume provider quota. Workers deduplicate. No competing clients."
+          ],
+          "blockers": [
+            "Failed checks: headroom"
+          ],
+          "candidate_id": "quota-restore",
+          "cause": "quota",
+          "change": "Raise the allowance from 33.3333/s to 166.667/s without pacing.",
+          "component": "scan-feed",
+          "diff": null,
+          "evidence_ids": [
+            "E05",
+            "E04",
+            "E01"
+          ],
+          "gates": {},
+          "impact": "Confirmed dependency path: scan-feed \u2192 scan-ingest \u2192 tracking-view Synthetic five-minute backlog: 21840.0 baseline, 0.0 proposed. Peak excess demand: 31.7/s. First drained at 53s.",
+          "kind": "repair",
+          "observed": {
+            "E01": {
+              "affected_updates": 1840.0,
+              "baseline": 10000.0,
+              "lag_min": 14.0,
+              "throughput": 2000.0
+            },
+            "E04": {
+              "cloud_timeouts": 0.0,
+              "crashes": 0.0,
+              "evictions": 0.0,
+              "invalid_records": 0.0,
+              "missing_fields": 0.0,
+              "query_errors": 0.0,
+              "rejected_auth": 0.0,
+              "service_errors": 0.0,
+              "stalled_runs": 0.0,
+              "throttled": 8000.0
+            },
+            "E05": {
+              "arrivals_per_s": 100.0,
+              "current_quota": 2000.0,
+              "pending_records": 1840.0,
+              "previous_quota": 10000.0,
+              "rate_period_s": 60.0,
+              "retries_per_item": 0.0,
+              "worker_capacity_per_s": 135.0
+            }
+          },
+          "parameters": {
+            "arrivals_per_s": 100.0,
+            "current_per_s": 33.333333333333336,
+            "pending_records": 1840.0,
+            "quota_per_s": 166.66666666666666,
+            "retries_per_item": 0.0,
+            "worker_capacity_per_s": 135.0
+          },
+          "prerequisite": "Provider authorization and comparable worker capacity. Obtain the deployed limiter file, revision and hash for a precise diff.",
+          "remaining_causes": [],
+          "replay": {
+            "baseline": {
+              "attempts": 10000.000000000004,
+              "backlog": 21840.000000000036,
+              "completed": 10000.000000000004,
+              "conserved": true,
+              "drain_s": null,
+              "duplicates": 0,
+              "failed_attempts": 0.0,
+              "min_headroom_per_s": 101.66666666666666,
+              "peak_overload_per_s": 0.0,
+              "peak_pending_age_s": 219
+            },
+            "candidate": {
+              "attempts": 33475.00000000001,
+              "backlog": 0.0,
+              "completed": 31840.0,
+              "conserved": true,
+              "drain_s": 53,
+              "duplicates": 0,
+              "failed_attempts": 0.0,
+              "min_headroom_per_s": -31.666666666666657,
+              "peak_overload_per_s": 31.666666666666657,
+              "peak_pending_age_s": 14
+            },
+            "candidate_id": "quota-restore",
+            "fixture": "queue-v1",
+            "fixture_hash": "407150e2b1fbb0872302e6bc85060a7290a0966f1797d5464228af2533596349",
+            "input_hash": "147112405e76383a24bea3959e8f26badcc79d6e908800991977410669dacef0",
+            "invariants": {
+              "conservation": true,
+              "drained": true,
+              "headroom": false,
+              "retries_not_increased": true
+            },
+            "limitations": [
+              "Synthetic fixture only. No live infrastructure changes.",
+              "FIFO fluid model. Initial age unknown, measured from replay start.",
+              "Retries consume provider quota. Workers deduplicate. No competing clients."
+            ],
+            "reason": "Failed checks: headroom",
+            "result": "failed",
+            "seed": 0,
+            "window": "300 seconds"
+          },
+          "risk": "A release burst can saturate the consumer.",
+          "rollback": "Restore 33.3333 requests/s and the saved admission policy if errors rise or headroom disappears.",
+          "source": "catalog",
+          "validation": "Over five minutes check queue age, unique completions, 429s and worker headroom.",
+          "verified": false
+        }
       ],
-      "change": "Restore original field",
+      "causes": [
+        "quota"
+      ],
+      "change": "Request 166.667/s and pace admission at 126.25 unique records/s.",
       "constraints": [],
       "evidence_ids": [
-        "E01"
+        "E01",
+        "E02",
+        "E03",
+        "E04",
+        "E05",
+        "E06",
+        "E07",
+        "E08",
+        "E09"
       ],
+      "evidence_requests": [],
       "gates": {
         "evidence": "pass",
         "impact": "pass",
@@ -26,67 +268,286 @@
         "risk": "pass",
         "rollback": "pass"
       },
-      "impact": "One aggregate",
-      "incident_id": "INC-AAA111",
-      "parameters": {
-        "candidate_id": "A",
-        "fixture": "sales-v1",
-        "transform": "restore_contract"
-      },
+      "impact": "Confirmed dependency path: scan-feed \u2192 scan-ingest \u2192 tracking-view Synthetic five-minute backlog: 21840.0 baseline, 0.0 proposed. Peak excess demand: 0.0/s. First drained at 71s.",
+      "incident_id": "INC-D1A8A05862",
       "parent_plan_id": null,
+      "remediation_writes": 0,
       "replay": {
         "baseline": {
-          "columns": {
-            "net_cents": "INTEGER",
-            "order_id": "INTEGER"
-          },
+          "attempts": 10000.000000000004,
+          "backlog": 21840.000000000036,
+          "completed": 10000.000000000004,
+          "conserved": true,
+          "drain_s": null,
           "duplicates": 0,
-          "error": "missing gross_cents",
-          "output_at_utc": null,
-          "rows": 500,
-          "total_cents": null
+          "failed_attempts": 0.0,
+          "min_headroom_per_s": 101.66666666666666,
+          "peak_overload_per_s": 0.0,
+          "peak_pending_age_s": 219
         },
         "candidate": {
-          "columns": {
-            "gross_cents": "INTEGER",
-            "order_id": "INTEGER"
-          },
+          "attempts": 31840.0,
+          "backlog": 0.0,
+          "completed": 31840.0,
+          "conserved": true,
+          "drain_s": 71,
           "duplicates": 0,
-          "error": null,
-          "output_at_utc": "2026-12-27 06:19:45",
-          "rows": 500,
-          "total_cents": 15593750
+          "failed_attempts": 0.0,
+          "min_headroom_per_s": 8.75,
+          "peak_overload_per_s": 0.0,
+          "peak_pending_age_s": 15
         },
-        "candidate_id": "A",
-        "fixture": "sales-v1",
-        "fixture_hash": "14e7a0a934822ed0551914ec5e328ae949d92bae630142d5a390d8b3d53861ff",
-        "input_hash": "973cddeb0b69bb37239292f920b3be2d4fcc2f5e4e4a175c6f094ed0454e1028",
+        "candidate_id": "quota-paced",
+        "fixture": "queue-v1",
+        "fixture_hash": "407150e2b1fbb0872302e6bc85060a7290a0966f1797d5464228af2533596349",
+        "input_hash": "5bb5db3bf3a04e162ec170a9fe9a4e871256eef5558576669f43c1042188296b",
         "invariants": {
-          "contract": true,
-          "integrity": true,
-          "published": true,
-          "reproduced": true,
-          "totals": true
+          "conservation": true,
+          "drained": true,
+          "headroom": true,
+          "retries_not_increased": true
         },
         "limitations": [
           "Synthetic fixture only. No live infrastructure changes.",
-          "500 known orders. Restoring a renamed column assumes unchanged values."
+          "FIFO fluid model. Initial age unknown, measured from replay start.",
+          "Retries consume provider quota. Workers deduplicate. No competing clients."
         ],
         "reason": "All fixture checks passed",
         "result": "passed",
         "seed": 0,
-        "window": "one batch"
+        "window": "300 seconds"
       },
-      "report_sha256": "b1fba87a49a838cab7451d5462f3ed2daeffbf3134e5234890a83ff1cfa3062c",
-      "risk": "Consumer drift",
-      "rollback": "Revert migration",
+      "report_sha256": "45e1b5cf634499dad63a014d1ee9d69948f89cabcd743c455843ee32981aaabf",
+      "risk": "A release burst can saturate the consumer.",
+      "rollback": "Restore 33.3333 requests/s and the saved admission policy if errors rise or headroom disappears.",
       "schema_version": 2,
+      "selected_candidate_id": "quota-paced",
+      "sequence": [],
       "status": "ready",
-      "summary": "Restore the gross_cents contract for the sales aggregate.",
+      "summary": "Verified proposal awaiting a human decision. Request 166.667/s and pace admission at 126.25 unique records/s. ",
+      "trace": [
+        {
+          "at": "2026-12-27T06:32:13.746220Z",
+          "candidate_id": null,
+          "check": "Check evidence scope and four diagnostic gates",
+          "duration_ms": 0.006,
+          "evidence_ids": [
+            "E01",
+            "E02",
+            "E03",
+            "E04",
+            "E05",
+            "E06",
+            "E07",
+            "E08",
+            "E09"
+          ],
+          "next_action": "catalog",
+          "node": "eligibility",
+          "reason": "quota",
+          "result": "supported"
+        },
+        {
+          "at": "2026-12-27T06:32:13.746593Z",
+          "candidate_id": null,
+          "check": "Match mechanism to allowed action",
+          "duration_ms": 0.042,
+          "evidence_ids": [
+            "E01",
+            "E02",
+            "E03",
+            "E04",
+            "E05",
+            "E06",
+            "E07",
+            "E08",
+            "E09"
+          ],
+          "next_action": "constraints",
+          "node": "catalog",
+          "reason": "Only proof-linked actions are eligible.",
+          "result": "2"
+        },
+        {
+          "at": "2026-12-27T06:32:13.746734Z",
+          "candidate_id": "quota-restore",
+          "check": "Check reviewer policy, prerequisites and coverage",
+          "duration_ms": 0.0,
+          "evidence_ids": [
+            "E05",
+            "E04",
+            "E01"
+          ],
+          "next_action": "risk_and_impact",
+          "node": "constraints",
+          "reason": "Provider authorization and comparable worker capacity. Obtain the deployed limiter file, revision and hash for a precise diff.",
+          "result": "eligible"
+        },
+        {
+          "at": "2026-12-27T06:32:13.746737Z",
+          "candidate_id": "quota-restore",
+          "check": "Identify exposure and failure mode",
+          "duration_ms": 0.0,
+          "evidence_ids": [
+            "E05",
+            "E04",
+            "E01"
+          ],
+          "next_action": "replay",
+          "node": "risk_and_impact",
+          "reason": "Confirmed dependency path: scan-feed \u2192 scan-ingest \u2192 tracking-view A release burst can saturate the consumer.",
+          "result": "provisional"
+        },
+        {
+          "at": "2026-12-27T06:32:13.746739Z",
+          "candidate_id": "quota-paced",
+          "check": "Check reviewer policy, prerequisites and coverage",
+          "duration_ms": 0.0,
+          "evidence_ids": [
+            "E05",
+            "E04",
+            "E01"
+          ],
+          "next_action": "risk_and_impact",
+          "node": "constraints",
+          "reason": "Provider authorization and comparable worker capacity. Obtain the deployed limiter file, revision and hash for a precise diff.",
+          "result": "eligible"
+        },
+        {
+          "at": "2026-12-27T06:32:13.746741Z",
+          "candidate_id": "quota-paced",
+          "check": "Identify exposure and failure mode",
+          "duration_ms": 0.0,
+          "evidence_ids": [
+            "E05",
+            "E04",
+            "E01"
+          ],
+          "next_action": "replay",
+          "node": "risk_and_impact",
+          "reason": "Confirmed dependency path: scan-feed \u2192 scan-ingest \u2192 tracking-view A release burst can saturate the consumer.",
+          "result": "provisional"
+        },
+        {
+          "at": "2026-12-27T06:32:13.748108Z",
+          "candidate_id": "quota-restore",
+          "check": "Compare baseline and candidate on identical inputs",
+          "duration_ms": 1.105,
+          "evidence_ids": [
+            "E05",
+            "E04",
+            "E01"
+          ],
+          "next_action": "verify",
+          "node": "replay",
+          "reason": "Failed checks: headroom",
+          "result": "failed"
+        },
+        {
+          "at": "2026-12-27T06:32:13.749194Z",
+          "candidate_id": "quota-paced",
+          "check": "Compare baseline and candidate on identical inputs",
+          "duration_ms": 1.082,
+          "evidence_ids": [
+            "E05",
+            "E04",
+            "E01"
+          ],
+          "next_action": "verify",
+          "node": "replay",
+          "reason": "All fixture checks passed",
+          "result": "passed"
+        },
+        {
+          "at": "2026-12-27T06:32:13.749335Z",
+          "candidate_id": "quota-restore",
+          "check": "Require independent evidence, impact, risk, rollback and replay checks",
+          "duration_ms": 0.0,
+          "evidence_ids": [
+            "E05",
+            "E04",
+            "E01"
+          ],
+          "next_action": "rank",
+          "node": "verify",
+          "reason": "Failed checks: headroom",
+          "result": "blocked"
+        },
+        {
+          "at": "2026-12-27T06:32:13.750253Z",
+          "candidate_id": "quota-paced",
+          "check": "Require independent evidence, impact, risk, rollback and replay checks",
+          "duration_ms": 0.915,
+          "evidence_ids": [
+            "E05",
+            "E04",
+            "E01"
+          ],
+          "next_action": "rank",
+          "node": "verify",
+          "reason": "All five gates passed.",
+          "result": "pass"
+        },
+        {
+          "at": "2026-12-27T06:32:13.750417Z",
+          "candidate_id": null,
+          "check": "Compare verified coverage, replay and blockers",
+          "duration_ms": 0.003,
+          "evidence_ids": [
+            "E01",
+            "E02",
+            "E03",
+            "E04",
+            "E05",
+            "E06",
+            "E07",
+            "E08",
+            "E09"
+          ],
+          "next_action": "package",
+          "node": "rank",
+          "reason": "Unverified options remain review notes only.",
+          "result": "verified"
+        },
+        {
+          "at": "2026-12-27T06:32:13.750687Z",
+          "candidate_id": null,
+          "check": "Freeze proposal and stop",
+          "duration_ms": 0.002,
+          "evidence_ids": [
+            "E01",
+            "E02",
+            "E03",
+            "E04",
+            "E05",
+            "E06",
+            "E07",
+            "E08",
+            "E09"
+          ],
+          "next_action": "human_review",
+          "node": "package",
+          "reason": "Verified proposal awaiting a human decision. Request 166.667/s and pace admission at 126.25 unique records/s. ",
+          "result": "ready"
+        }
+      ],
       "usage": {
-        "planner_calls": 1
+        "additional_reads": 0,
+        "attempts": [],
+        "candidate_count": 2,
+        "diagnosis_calls": 0,
+        "diagnosis_reads": 9,
+        "diagnosis_tokens": 0,
+        "elapsed_ms": 4.71,
+        "mode": "offline",
+        "model_status": "disabled",
+        "planner_calls": 0,
+        "planner_tokens": 0,
+        "prior_planner_calls": 0,
+        "replans": 0,
+        "total_model_calls": 0
       },
-      "validation": "Compare totals",
+      "validation": "Over five minutes check queue age, unique completions, 429s and worker headroom.",
       "verified_by_server": true,
       "version": 1
     },
@@ -94,87 +555,544 @@
     "remediation_writes": 0
   },
   "blocked": {
-    "plan_id": "PLAN-916E72E51786",
-    "incident_id": "INC-AAA111",
+    "plan_id": "PLAN-5E32AE656C3C",
+    "incident_id": "INC-D1A8A05862",
     "version": 1,
     "parent_plan_id": null,
     "status": "blocked",
     "review_state": "pending_review",
-    "report_sha256": "b1fba87a49a838cab7451d5462f3ed2daeffbf3134e5234890a83ff1cfa3062c",
-    "package_sha256": "fbee8f267bfe09c9cd70afc59164a9d0493831ca1f2a5f0b96edabb1b85c567b",
-    "created_at": "2026-12-27T06:19:45.658311+00:00",
+    "report_sha256": "45e1b5cf634499dad63a014d1ee9d69948f89cabcd743c455843ee32981aaabf",
+    "package_sha256": "7501caf5770d0fe6eb45136ad9556ad81fba00b3288bd6fc2ef80552a0b712b9",
+    "created_at": "2026-12-27T06:32:13.740980+00:00",
     "package": {
-      "action": "restore_contract",
-      "causes": [
-        "schema"
+      "action": "pace_queue",
+      "candidates": [
+        {
+          "action": "pace_queue",
+          "assumptions": [
+            "Synthetic fixture only. No live infrastructure changes.",
+            "FIFO fluid model. Initial age unknown, measured from replay start.",
+            "Retries consume provider quota. Workers deduplicate. No competing clients."
+          ],
+          "blockers": [
+            "Independent verification required."
+          ],
+          "candidate_id": "quota-paced",
+          "cause": "quota",
+          "change": "Request 166.667/s and pace admission at 126.25 unique records/s.",
+          "component": "scan-feed",
+          "diff": null,
+          "evidence_ids": [
+            "E05",
+            "E04",
+            "E01"
+          ],
+          "gates": {},
+          "impact": "Confirmed dependency path: scan-feed \u2192 scan-ingest \u2192 tracking-view Synthetic five-minute backlog: 21840.0 baseline, 0.0 proposed. Peak excess demand: 0.0/s. First drained at 71s.",
+          "kind": "repair",
+          "observed": {
+            "E01": {
+              "affected_updates": 1840.0,
+              "baseline": 10000.0,
+              "lag_min": 14.0,
+              "throughput": 2000.0
+            },
+            "E04": {
+              "cloud_timeouts": 0.0,
+              "crashes": 0.0,
+              "evictions": 0.0,
+              "invalid_records": 0.0,
+              "missing_fields": 0.0,
+              "query_errors": 0.0,
+              "rejected_auth": 0.0,
+              "service_errors": 0.0,
+              "stalled_runs": 0.0,
+              "throttled": 8000.0
+            },
+            "E05": {
+              "arrivals_per_s": 100.0,
+              "current_quota": 2000.0,
+              "pending_records": 1840.0,
+              "previous_quota": 10000.0,
+              "rate_period_s": 60.0,
+              "retries_per_item": 0.0,
+              "worker_capacity_per_s": 135.0
+            }
+          },
+          "parameters": {
+            "admission_per_s": 126.25,
+            "arrivals_per_s": 100.0,
+            "current_per_s": 33.333333333333336,
+            "pending_records": 1840.0,
+            "quota_per_s": 166.66666666666666,
+            "retries_per_item": 0.0,
+            "worker_capacity_per_s": 135.0
+          },
+          "prerequisite": "Provider authorization and comparable worker capacity. Obtain the deployed limiter file, revision and hash for a precise diff.",
+          "remaining_causes": [],
+          "replay": {
+            "baseline": {
+              "attempts": 10000.000000000004,
+              "backlog": 21840.000000000036,
+              "completed": 10000.000000000004,
+              "conserved": true,
+              "drain_s": null,
+              "duplicates": 0,
+              "failed_attempts": 0.0,
+              "min_headroom_per_s": 101.66666666666666,
+              "peak_overload_per_s": 0.0,
+              "peak_pending_age_s": 219
+            },
+            "candidate": {
+              "attempts": 31840.0,
+              "backlog": 0.0,
+              "completed": 31840.0,
+              "conserved": true,
+              "drain_s": 71,
+              "duplicates": 0,
+              "failed_attempts": 0.0,
+              "min_headroom_per_s": 8.75,
+              "peak_overload_per_s": 0.0,
+              "peak_pending_age_s": 15
+            },
+            "candidate_id": "quota-paced",
+            "fixture": "queue-v1",
+            "fixture_hash": "407150e2b1fbb0872302e6bc85060a7290a0966f1797d5464228af2533596349",
+            "input_hash": "5bb5db3bf3a04e162ec170a9fe9a4e871256eef5558576669f43c1042188296b",
+            "invariants": {
+              "conservation": true,
+              "drained": true,
+              "headroom": true,
+              "retries_not_increased": true
+            },
+            "limitations": [
+              "Synthetic fixture only. No live infrastructure changes.",
+              "FIFO fluid model. Initial age unknown, measured from replay start.",
+              "Retries consume provider quota. Workers deduplicate. No competing clients."
+            ],
+            "reason": "All fixture checks passed",
+            "result": "passed",
+            "seed": 0,
+            "window": "300 seconds"
+          },
+          "risk": "A release burst can saturate the consumer.",
+          "rollback": "Restore 33.3333 requests/s and the saved admission policy if errors rise or headroom disappears.",
+          "source": "catalog",
+          "validation": "Over five minutes check queue age, unique completions, 429s and worker headroom.",
+          "verified": false
+        },
+        {
+          "action": "pace_queue",
+          "assumptions": [
+            "Synthetic fixture only. No live infrastructure changes.",
+            "FIFO fluid model. Initial age unknown, measured from replay start.",
+            "Retries consume provider quota. Workers deduplicate. No competing clients."
+          ],
+          "blockers": [
+            "Failed checks: headroom"
+          ],
+          "candidate_id": "quota-restore",
+          "cause": "quota",
+          "change": "Raise the allowance from 33.3333/s to 166.667/s without pacing.",
+          "component": "scan-feed",
+          "diff": null,
+          "evidence_ids": [
+            "E05",
+            "E04",
+            "E01"
+          ],
+          "gates": {},
+          "impact": "Confirmed dependency path: scan-feed \u2192 scan-ingest \u2192 tracking-view Synthetic five-minute backlog: 21840.0 baseline, 0.0 proposed. Peak excess demand: 31.7/s. First drained at 53s.",
+          "kind": "repair",
+          "observed": {
+            "E01": {
+              "affected_updates": 1840.0,
+              "baseline": 10000.0,
+              "lag_min": 14.0,
+              "throughput": 2000.0
+            },
+            "E04": {
+              "cloud_timeouts": 0.0,
+              "crashes": 0.0,
+              "evictions": 0.0,
+              "invalid_records": 0.0,
+              "missing_fields": 0.0,
+              "query_errors": 0.0,
+              "rejected_auth": 0.0,
+              "service_errors": 0.0,
+              "stalled_runs": 0.0,
+              "throttled": 8000.0
+            },
+            "E05": {
+              "arrivals_per_s": 100.0,
+              "current_quota": 2000.0,
+              "pending_records": 1840.0,
+              "previous_quota": 10000.0,
+              "rate_period_s": 60.0,
+              "retries_per_item": 0.0,
+              "worker_capacity_per_s": 135.0
+            }
+          },
+          "parameters": {
+            "arrivals_per_s": 100.0,
+            "current_per_s": 33.333333333333336,
+            "pending_records": 1840.0,
+            "quota_per_s": 166.66666666666666,
+            "retries_per_item": 0.0,
+            "worker_capacity_per_s": 135.0
+          },
+          "prerequisite": "Provider authorization and comparable worker capacity. Obtain the deployed limiter file, revision and hash for a precise diff.",
+          "remaining_causes": [],
+          "replay": {
+            "baseline": {
+              "attempts": 10000.000000000004,
+              "backlog": 21840.000000000036,
+              "completed": 10000.000000000004,
+              "conserved": true,
+              "drain_s": null,
+              "duplicates": 0,
+              "failed_attempts": 0.0,
+              "min_headroom_per_s": 101.66666666666666,
+              "peak_overload_per_s": 0.0,
+              "peak_pending_age_s": 219
+            },
+            "candidate": {
+              "attempts": 33475.00000000001,
+              "backlog": 0.0,
+              "completed": 31840.0,
+              "conserved": true,
+              "drain_s": 53,
+              "duplicates": 0,
+              "failed_attempts": 0.0,
+              "min_headroom_per_s": -31.666666666666657,
+              "peak_overload_per_s": 31.666666666666657,
+              "peak_pending_age_s": 14
+            },
+            "candidate_id": "quota-restore",
+            "fixture": "queue-v1",
+            "fixture_hash": "407150e2b1fbb0872302e6bc85060a7290a0966f1797d5464228af2533596349",
+            "input_hash": "147112405e76383a24bea3959e8f26badcc79d6e908800991977410669dacef0",
+            "invariants": {
+              "conservation": true,
+              "drained": true,
+              "headroom": false,
+              "retries_not_increased": true
+            },
+            "limitations": [
+              "Synthetic fixture only. No live infrastructure changes.",
+              "FIFO fluid model. Initial age unknown, measured from replay start.",
+              "Retries consume provider quota. Workers deduplicate. No competing clients."
+            ],
+            "reason": "Failed checks: headroom",
+            "result": "failed",
+            "seed": 0,
+            "window": "300 seconds"
+          },
+          "risk": "A release burst can saturate the consumer.",
+          "rollback": "Restore 33.3333 requests/s and the saved admission policy if errors rise or headroom disappears.",
+          "source": "catalog",
+          "validation": "Over five minutes check queue age, unique completions, 429s and worker headroom.",
+          "verified": false
+        }
       ],
-      "change": "Restore original field",
+      "causes": [
+        "quota"
+      ],
+      "change": "Request 166.667/s and pace admission at 126.25 unique records/s.",
       "constraints": [],
       "evidence_ids": [
-        "E01"
+        "E01",
+        "E02",
+        "E03",
+        "E04",
+        "E05",
+        "E06",
+        "E07",
+        "E08",
+        "E09"
       ],
+      "evidence_requests": [],
       "gates": {},
-      "impact": "One aggregate",
-      "incident_id": "INC-AAA111",
-      "parameters": {
-        "candidate_id": "A",
-        "fixture": "sales-v1",
-        "transform": "restore_contract"
-      },
+      "impact": "Confirmed dependency path: scan-feed \u2192 scan-ingest \u2192 tracking-view Synthetic five-minute backlog: 21840.0 baseline, 0.0 proposed. Peak excess demand: 0.0/s. First drained at 71s.",
+      "incident_id": "INC-D1A8A05862",
       "parent_plan_id": null,
+      "remediation_writes": 0,
       "replay": {
         "baseline": {
-          "columns": {
-            "net_cents": "INTEGER",
-            "order_id": "INTEGER"
-          },
+          "attempts": 10000.000000000004,
+          "backlog": 21840.000000000036,
+          "completed": 10000.000000000004,
+          "conserved": true,
+          "drain_s": null,
           "duplicates": 0,
-          "error": "missing gross_cents",
-          "output_at_utc": null,
-          "rows": 500,
-          "total_cents": null
+          "failed_attempts": 0.0,
+          "min_headroom_per_s": 101.66666666666666,
+          "peak_overload_per_s": 0.0,
+          "peak_pending_age_s": 219
         },
         "candidate": {
-          "columns": {
-            "gross_cents": "INTEGER",
-            "order_id": "INTEGER"
-          },
+          "attempts": 31840.0,
+          "backlog": 0.0,
+          "completed": 31840.0,
+          "conserved": true,
+          "drain_s": 71,
           "duplicates": 0,
-          "error": null,
-          "output_at_utc": "2026-12-27 06:19:45",
-          "rows": 500,
-          "total_cents": 15593750
+          "failed_attempts": 0.0,
+          "min_headroom_per_s": 8.75,
+          "peak_overload_per_s": 0.0,
+          "peak_pending_age_s": 15
         },
-        "candidate_id": "A",
-        "fixture": "sales-v1",
-        "fixture_hash": "14e7a0a934822ed0551914ec5e328ae949d92bae630142d5a390d8b3d53861ff",
-        "input_hash": "973cddeb0b69bb37239292f920b3be2d4fcc2f5e4e4a175c6f094ed0454e1028",
+        "candidate_id": "quota-paced",
+        "fixture": "queue-v1",
+        "fixture_hash": "407150e2b1fbb0872302e6bc85060a7290a0966f1797d5464228af2533596349",
+        "input_hash": "5bb5db3bf3a04e162ec170a9fe9a4e871256eef5558576669f43c1042188296b",
         "invariants": {
-          "contract": true,
-          "integrity": true,
-          "published": true,
-          "reproduced": true,
-          "totals": true
+          "conservation": true,
+          "drained": true,
+          "headroom": true,
+          "retries_not_increased": true
         },
         "limitations": [
           "Synthetic fixture only. No live infrastructure changes.",
-          "500 known orders. Restoring a renamed column assumes unchanged values."
+          "FIFO fluid model. Initial age unknown, measured from replay start.",
+          "Retries consume provider quota. Workers deduplicate. No competing clients."
         ],
         "reason": "All fixture checks passed",
         "result": "passed",
         "seed": 0,
-        "window": "one batch"
+        "window": "300 seconds"
       },
-      "report_sha256": "b1fba87a49a838cab7451d5462f3ed2daeffbf3134e5234890a83ff1cfa3062c",
-      "risk": "Consumer drift",
-      "rollback": "Revert migration",
+      "report_sha256": "45e1b5cf634499dad63a014d1ee9d69948f89cabcd743c455843ee32981aaabf",
+      "risk": "A release burst can saturate the consumer.",
+      "rollback": "Restore 33.3333 requests/s and the saved admission policy if errors rise or headroom disappears.",
       "schema_version": 2,
+      "selected_candidate_id": null,
+      "sequence": [],
       "status": "blocked",
-      "summary": "Restore the gross_cents contract for the sales aggregate.",
+      "summary": "No candidate is cleared for approval. Request 166.667/s and pace admission at 126.25 unique records/s. Independent verification required.",
+      "trace": [
+        {
+          "at": "2026-12-27T06:32:13.735919Z",
+          "candidate_id": null,
+          "check": "Check evidence scope and four diagnostic gates",
+          "duration_ms": 0.008,
+          "evidence_ids": [
+            "E01",
+            "E02",
+            "E03",
+            "E04",
+            "E05",
+            "E06",
+            "E07",
+            "E08",
+            "E09"
+          ],
+          "next_action": "catalog",
+          "node": "eligibility",
+          "reason": "quota",
+          "result": "supported"
+        },
+        {
+          "at": "2026-12-27T06:32:13.736359Z",
+          "candidate_id": null,
+          "check": "Match mechanism to allowed action",
+          "duration_ms": 0.088,
+          "evidence_ids": [
+            "E01",
+            "E02",
+            "E03",
+            "E04",
+            "E05",
+            "E06",
+            "E07",
+            "E08",
+            "E09"
+          ],
+          "next_action": "constraints",
+          "node": "catalog",
+          "reason": "Only proof-linked actions are eligible.",
+          "result": "2"
+        },
+        {
+          "at": "2026-12-27T06:32:13.736511Z",
+          "candidate_id": "quota-restore",
+          "check": "Check reviewer policy, prerequisites and coverage",
+          "duration_ms": 0.001,
+          "evidence_ids": [
+            "E05",
+            "E04",
+            "E01"
+          ],
+          "next_action": "risk_and_impact",
+          "node": "constraints",
+          "reason": "Provider authorization and comparable worker capacity. Obtain the deployed limiter file, revision and hash for a precise diff.",
+          "result": "eligible"
+        },
+        {
+          "at": "2026-12-27T06:32:13.736516Z",
+          "candidate_id": "quota-restore",
+          "check": "Identify exposure and failure mode",
+          "duration_ms": 0.001,
+          "evidence_ids": [
+            "E05",
+            "E04",
+            "E01"
+          ],
+          "next_action": "replay",
+          "node": "risk_and_impact",
+          "reason": "Confirmed dependency path: scan-feed \u2192 scan-ingest \u2192 tracking-view A release burst can saturate the consumer.",
+          "result": "provisional"
+        },
+        {
+          "at": "2026-12-27T06:32:13.736518Z",
+          "candidate_id": "quota-paced",
+          "check": "Check reviewer policy, prerequisites and coverage",
+          "duration_ms": 0.001,
+          "evidence_ids": [
+            "E05",
+            "E04",
+            "E01"
+          ],
+          "next_action": "risk_and_impact",
+          "node": "constraints",
+          "reason": "Provider authorization and comparable worker capacity. Obtain the deployed limiter file, revision and hash for a precise diff.",
+          "result": "eligible"
+        },
+        {
+          "at": "2026-12-27T06:32:13.736521Z",
+          "candidate_id": "quota-paced",
+          "check": "Identify exposure and failure mode",
+          "duration_ms": 0.0,
+          "evidence_ids": [
+            "E05",
+            "E04",
+            "E01"
+          ],
+          "next_action": "replay",
+          "node": "risk_and_impact",
+          "reason": "Confirmed dependency path: scan-feed \u2192 scan-ingest \u2192 tracking-view A release burst can saturate the consumer.",
+          "result": "provisional"
+        },
+        {
+          "at": "2026-12-27T06:32:13.737946Z",
+          "candidate_id": "quota-restore",
+          "check": "Compare baseline and candidate on identical inputs",
+          "duration_ms": 1.154,
+          "evidence_ids": [
+            "E05",
+            "E04",
+            "E01"
+          ],
+          "next_action": "verify",
+          "node": "replay",
+          "reason": "Failed checks: headroom",
+          "result": "failed"
+        },
+        {
+          "at": "2026-12-27T06:32:13.739041Z",
+          "candidate_id": "quota-paced",
+          "check": "Compare baseline and candidate on identical inputs",
+          "duration_ms": 1.09,
+          "evidence_ids": [
+            "E05",
+            "E04",
+            "E01"
+          ],
+          "next_action": "verify",
+          "node": "replay",
+          "reason": "All fixture checks passed",
+          "result": "passed"
+        },
+        {
+          "at": "2026-12-27T06:32:13.739194Z",
+          "candidate_id": "quota-restore",
+          "check": "Require independent evidence, impact, risk, rollback and replay checks",
+          "duration_ms": 0.001,
+          "evidence_ids": [
+            "E05",
+            "E04",
+            "E01"
+          ],
+          "next_action": "rank",
+          "node": "verify",
+          "reason": "Failed checks: headroom",
+          "result": "blocked"
+        },
+        {
+          "at": "2026-12-27T06:32:13.739198Z",
+          "candidate_id": "quota-paced",
+          "check": "Require independent evidence, impact, risk, rollback and replay checks",
+          "duration_ms": 0.001,
+          "evidence_ids": [
+            "E05",
+            "E04",
+            "E01"
+          ],
+          "next_action": "rank",
+          "node": "verify",
+          "reason": "Independent verification required.",
+          "result": "blocked"
+        },
+        {
+          "at": "2026-12-27T06:32:13.739344Z",
+          "candidate_id": null,
+          "check": "Compare verified coverage, replay and blockers",
+          "duration_ms": 0.005,
+          "evidence_ids": [
+            "E01",
+            "E02",
+            "E03",
+            "E04",
+            "E05",
+            "E06",
+            "E07",
+            "E08",
+            "E09"
+          ],
+          "next_action": "package",
+          "node": "rank",
+          "reason": "Unverified options remain review notes only.",
+          "result": "no verified option"
+        },
+        {
+          "at": "2026-12-27T06:32:13.739641Z",
+          "candidate_id": null,
+          "check": "Freeze proposal and stop",
+          "duration_ms": 0.002,
+          "evidence_ids": [
+            "E01",
+            "E02",
+            "E03",
+            "E04",
+            "E05",
+            "E06",
+            "E07",
+            "E08",
+            "E09"
+          ],
+          "next_action": "stop",
+          "node": "package",
+          "reason": "No candidate is cleared for approval. Request 166.667/s and pace admission at 126.25 unique records/s. Independent verification required.",
+          "result": "blocked"
+        }
+      ],
       "usage": {
-        "planner_calls": 1
+        "additional_reads": 0,
+        "attempts": [],
+        "candidate_count": 2,
+        "diagnosis_calls": 0,
+        "diagnosis_reads": 9,
+        "diagnosis_tokens": 0,
+        "elapsed_ms": 3.99,
+        "mode": "offline",
+        "model_status": "disabled",
+        "planner_calls": 0,
+        "planner_tokens": 0,
+        "prior_planner_calls": 0,
+        "replans": 0,
+        "total_model_calls": 0
       },
-      "validation": "Compare totals",
+      "validation": "Over five minutes check queue age, unique completions, 429s and worker headroom.",
       "verified_by_server": false,
       "version": 1
     },

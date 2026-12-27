@@ -12,7 +12,7 @@
 
 ## Runtime accounting
 
-- The planner and verifier use temperature 0 with an output cap of 1,536 tokens per stage and no fixed provider seed. There are up to two stages and at most one transient retry per stage.
+- The planner and verifier use temperature 0 with an output cap of 1,536 tokens per stage and no fixed provider seed. Diagnosis uses up to two stages and at most one transient retry per stage. Level 02 local model mode can spend one remaining attempt on an advisory choice among cited catalog options, within four total requests. No planning retry calls the model. Hosted planning runs offline. The package usage object records the advisory prompt hash, outcome, attempts and available token counts.
 - The public service reserves up to 20 Gemini investigations per UTC day across visitors. The model can fall back to local logic when the provider fails. If the daily reservation is exhausted, choose Local.
 - In report JSON, `usage` captures stage results, call attempts, model IDs, elapsed time, retries, timeouts and provider-reported token counts when available. `manifest` carries prompt and environment fingerprints. Missing token counts are left unknown.
 - The [four archived traces](traces/) and [72-run benchmark](benchmark.json) show zero external model calls or tokens for those saved runs. A separate deployed smoke check returned two successful Gemini stages. Its raw payload and provider token counts are not included in the archive.

@@ -23,7 +23,19 @@ def main():
         action="store_true",
         help="Send scoped observations to configured Gemini model",
     )
+    parser.add_argument(
+        "--with-plan",
+        action="store_true",
+        help="Run the read-only remediation workflow after diagnosis",
+    )
+    parser.add_argument(
+        "--export-dir",
+        type=Path,
+        help="Write the report, package, review Markdown and event history",
+    )
     args = parser.parse_args()
+    if args.export_dir and not args.with_plan:
+        parser.error("--export-dir requires --with-plan")
     if args.bundle:
         try:
             bundle = Bundle.model_validate_json(args.bundle.read_bytes())
@@ -38,6 +50,25 @@ def main():
     model = GeminiAdapter.from_env(timeout_seconds=6) if args.gemini else None
     result = asyncio.run(investigate(bundle.alert, bundle, model=model))
     result["source"] = "Snapshot" if args.bundle else "Simulation"
+    if args.with_plan:
+        from .remediation.routes import plan_offline
+
+        package, markdown, visits = plan_offline(result, model)
+        if args.export_dir:
+            directory = args.export_dir / result["id"]
+            directory.mkdir(mode=0o700, parents=True, exist_ok=False)
+            for name, obj in (
+                ("report", result),
+                ("package", package),
+                ("events", visits),
+            ):
+                (directory / f"{name}.json").write_text(
+                    json.dumps(obj, indent=2, ensure_ascii=False, allow_nan=False)
+                    + "\n",
+                    encoding="utf-8",
+                )
+            (directory / "package.md").write_text(markdown, encoding="utf-8")
+        result = {"report": result, "plan": package}
     print(json.dumps(result, indent=2))
 
 

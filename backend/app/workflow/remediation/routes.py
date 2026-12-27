@@ -10,7 +10,8 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import re
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
+from .planning import plan_remediation
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -113,11 +114,35 @@ def _render_markdown(pkg: dict[str, Any]) -> str:
             )
             if body.get(key)
         ],
+        "## Candidate comparison",
+        *[
+            f"- **{_esc(c['candidate_id'])}** · {_esc(c['component'])} · {_esc(c['change'])} "
+            f"Evidence {_esc(', '.join(c['evidence_ids']))}. Replay {_esc((c.get('replay') or {}).get('result', 'unavailable'))}. "
+            f"{_esc(' '.join(c['blockers']))}"
+            for c in body.get("candidates", [])
+        ],
+        "",
+        "## Planning trace",
+        *[
+            f"- **{_esc(v['node'])}** · {_esc(v.get('candidate_id') or 'incident')} · {_esc(v['result'])} · {_esc(v['reason'])}"
+            for v in body.get("trace", [])
+        ],
+        "",
+        "## Outstanding checks",
+        *[
+            "- " + _esc(item)
+            for item in body.get("evidence_requests", []) + body.get("sequence", [])
+        ],
+        "",
         "## Decisions",
         "",
     ]
     if env["decisions"]:
         for d in env["decisions"]:
+            if d.get("constraints"):
+                lines.append(
+                    "- Reviewer constraints · " + _esc(", ".join(d["constraints"]))
+                )
             comment = f" — {_esc(d['comment'])}" if d.get("comment") else ""
             lines.append(
                 f"- **`{_esc(d['action'])}`** at `{_esc(d['created_at'])}` "
@@ -128,11 +153,17 @@ def _render_markdown(pkg: dict[str, Any]) -> str:
     lines.extend(
         [
             "",
-            "## Package JSON (canonical)",
+            "## Frozen package JSON",
             "",
-            "```json",
-            _esc(json.dumps(body, sort_keys=True, indent=2, ensure_ascii=False)),
-            "```",
+            *[
+                "    " + line
+                for line in json.dumps(
+                    body, sort_keys=True, indent=2, ensure_ascii=False
+                )
+                .replace("<", r"\u003c")
+                .replace(">", r"\u003e")
+                .splitlines()
+            ],
             "",
             "_Recording an approval stops the workflow. Relay never executes changes._",
         ]
@@ -164,9 +195,14 @@ class DecisionRequest(Strict):
     expected_sha256: str = Field(pattern="^[a-f0-9]{64}$")
     idempotency_key: str = Field(pattern=r"^[A-Za-z0-9_-]{8,80}$")
     comment: str | None = Field(None, max_length=1000)
-    constraints: list[Literal["fixed_quota", "no_schema_change", "no_downtime"]] = (
-        Field(default_factory=list, max_length=3)
-    )
+    constraints: list[
+        Annotated[
+            str,
+            Field(
+                pattern=r"^(fixed_quota|no_schema_change|no_downtime|protect=[a-z][a-z0-9-]{0,39}|(max_cost|max_quota_per_s)=[0-9]{1,8})$"
+            ),
+        ]
+    ] = Field(default_factory=list, max_length=12)
 
 
 class Proposal(Strict):
@@ -183,8 +219,8 @@ class Proposal(Strict):
 
 
 def get_planner():
-    """Override with Person 2's trusted provider via FastAPI dependency_overrides."""
-    return
+    """The built-in LangGraph planner can also run without the web service."""
+    return plan_remediation
 
 
 def get_verifier():
@@ -202,7 +238,9 @@ async def invoke(fn, *args):
     return await result if inspect.isawaitable(result) else result
 
 
-async def generate(run, planner, verifier, context):
+async def generate(run, planner, verifier, context, model=None):
+    if planner is plan_remediation:
+        return await plan_remediation(run, context, verifier, model)
     if planner:
         draft = Proposal.model_validate(await invoke(planner, run, context))
     else:
@@ -318,6 +356,10 @@ def create_plan(
     planner=Depends(get_planner),
     verifier=Depends(get_verifier),
 ):
+    return start_plan(incident_id, body, db, planner, verifier)
+
+
+def start_plan(incident_id, body, db, planner, verifier, model=None):
     if not _SAFE_ID.fullmatch(incident_id):
         raise HTTPException(422, "Invalid incident")
     run = run_record(db, incident_id)
@@ -360,7 +402,12 @@ def create_plan(
             or versions[-1]["review_state"] != "revision_requested"
         ):
             raise HTTPException(409, "Revision requires the latest review request")
-        constraints = versions[-1]["decisions"][0]["constraints"]
+        constraints = list(
+            dict.fromkeys(
+                versions[-1]["package"].get("constraints", [])
+                + versions[-1]["decisions"][0]["constraints"]
+            )
+        )
     elif (
         versions
         and versions[-1]["report_sha256"] == digest
@@ -388,6 +435,10 @@ def create_plan(
         parent_plan_id=parent,
         constraints=constraints,
     )
+    if planner is plan_remediation:
+        ctx["prior_calls"] = sum(
+            v["package"].get("usage", {}).get("planner_calls", 0) for v in versions
+        )
     attempts = db.execute(
         "SELECT count(*) FROM plan_events WHERE plan_id=? AND event_type='planning_started'",
         (pid,),
@@ -403,7 +454,7 @@ def create_plan(
 
         async def build():
             async with asyncio.timeout(6):
-                return await generate(run, planner, verifier, ctx)
+                return await generate(run, planner, verifier, ctx, model)
 
         package = asyncio.run(build())
     except Exception as exc:
@@ -425,6 +476,8 @@ def create_plan(
         return JSONResponse(
             {"job_id": pid, "detail": kind, "retry": "Repeat the same request"}, 503
         )
+    for visit in package.get("trace", []):
+        event(db, pid, "planning_visit", visit)
     if package.get("replay"):
         event(db, pid, "replay_completed", dict(result=package["replay"]["result"]))
     try:
@@ -532,6 +585,8 @@ def create_decision(
     ).fetchone()
     if not job or job[0] != "complete":
         raise HTTPException(409, "Legacy proposal. Rebuild from verified evidence.")
+    if body.constraints and body.action != "request_further_investigation":
+        raise HTTPException(422, "Constraints require a revised review.")
     if body.action == "request_further_investigation" and pkg["version"] >= 20:
         raise HTTPException(429, "Version budget exhausted")
     if body.action == "approve" and not pkg["package"].get("verified_by_server"):
@@ -596,3 +651,48 @@ def export_plan_markdown(
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+def automatic_plan(incident_id, model=None):
+    """Re-use server session partitioning without accepting client identity or package data."""
+    from contextlib import contextmanager
+    from .. import server
+
+    with contextmanager(session)(None, get_db_path()) as db:
+        providers = server.app.dependency_overrides
+        result = start_plan(
+            incident_id,
+            CreatePlanRequest(),
+            db,
+            providers.get(get_planner, get_planner)(),
+            providers.get(get_verifier, get_verifier)(),
+            model,
+        )
+        if isinstance(result, JSONResponse):
+            return json.loads(result.body)
+        return result
+
+
+def plan_offline(report, model=None, verifier=None):
+    """Use the same committed job, trace and serialization path as HTTP, without starting a server."""
+    from tempfile import TemporaryDirectory
+    from pathlib import Path
+    from .store import local
+
+    with TemporaryDirectory() as tmp, local(Path(tmp) / "review.db") as db:
+        db.execute(
+            "INSERT INTO history VALUES(?,?)",
+            (report["id"], json.dumps(report, allow_nan=False)),
+        )
+        result = start_plan(
+            report["id"], CreatePlanRequest(), db, get_planner(), verifier, model
+        )
+        if isinstance(result, JSONResponse):
+            return (
+                json.loads(result.body),
+                "Planning unavailable. Diagnosis retained.",
+                [],
+            )
+        pid = result["plan_id"]
+        pkg = get_package(db, pid)
+        return _export_envelope(pkg), _render_markdown(pkg), events(db, pid, 0)

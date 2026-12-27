@@ -78,7 +78,7 @@ def session(request: Request, path=Depends(get_db_path)):
         return
     from .. import connected
 
-    personal = "authorization" in request.headers
+    personal = request is not None and "authorization" in request.headers
     user = connected.owner(request) if personal else None
     actor = ("account:" if personal else "demo:") + hashlib.sha256(
         (user or sid).encode()

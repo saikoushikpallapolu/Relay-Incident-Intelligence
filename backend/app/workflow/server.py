@@ -100,7 +100,7 @@ def summary(r):
     }
 
 
-def save(r):
+def save(r, planning_model=None):
     with closing(connect()) as c, c:
         c.execute(
             "INSERT INTO history VALUES(?,?)", (r["id"], json.dumps(r, allow_nan=False))
@@ -109,7 +109,14 @@ def save(r):
             "DELETE FROM history WHERE rowid NOT IN (SELECT rowid FROM history ORDER BY rowid DESC LIMIT 100)"
         )
         prune_local_history(c)
-    return r
+    # The diagnostic transaction has already committed. Planning may fail independently.
+    from .remediation.routes import automatic_plan
+
+    try:
+        plan = automatic_plan(r["id"], planning_model if not visitor.get() else None)
+    except Exception:
+        plan = {"status": "unavailable", "retry_url": f"/api/runs/{r['id']}/plans"}
+    return {**r, "planning": plan}
 
 
 class Simulation(BaseModel):
@@ -184,7 +191,7 @@ async def execute(bundle, use_model, source):
             r["capabilities"]["get_recent_changes"] = {
                 "state": "available" if bundle.release else "missing"
             }
-        return await asyncio.to_thread(save, r)
+        return await asyncio.to_thread(save, r, model)
 
 
 @app.post("/api/simulate")
