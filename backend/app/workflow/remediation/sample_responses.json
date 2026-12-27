@@ -1,57 +1,202 @@
 {
   "ready": {
-    "plan_id": "PLAN-DEMO00000001",
-    "incident_id": "INC-DEMO000001",
-    "version": 2,
-    "parent_plan_id": "PLAN-DEMO00000000",
+    "plan_id": "PLAN-5FF970AA84B7",
+    "incident_id": "INC-AAA111",
+    "version": 1,
+    "parent_plan_id": null,
     "status": "ready",
     "review_state": "pending_review",
-    "report_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "package_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-    "created_at": "2026-12-26T11:30:00+00:00",
+    "report_sha256": "b1fba87a49a838cab7451d5462f3ed2daeffbf3134e5234890a83ff1cfa3062c",
+    "package_sha256": "566edfb029203988d153bf5d23e5a325ad7a687cc9d324fab02fd2fe15710e7b",
+    "created_at": "2026-12-27T06:19:45.649756+00:00",
     "package": {
-      "summary": "Restore scan-feed quota to 48/s with admission paced at 30/s (worker capacity 32/s). Backlog drains in 150 s.",
-      "selected_candidate_ids": ["A2"],
-      "alternatives": [
-        {"id": "A1", "state": "blocked", "reason": "Unpaced 48/s exceeds worker capacity 32/s"}
-      ]
+      "action": "restore_contract",
+      "causes": [
+        "schema"
+      ],
+      "change": "Restore original field",
+      "constraints": [],
+      "evidence_ids": [
+        "E01"
+      ],
+      "gates": {
+        "evidence": "pass",
+        "impact": "pass",
+        "replay": "pass",
+        "risk": "pass",
+        "rollback": "pass"
+      },
+      "impact": "One aggregate",
+      "incident_id": "INC-AAA111",
+      "parameters": {
+        "candidate_id": "A",
+        "fixture": "sales-v1",
+        "transform": "restore_contract"
+      },
+      "parent_plan_id": null,
+      "replay": {
+        "baseline": {
+          "columns": {
+            "net_cents": "INTEGER",
+            "order_id": "INTEGER"
+          },
+          "duplicates": 0,
+          "error": "missing gross_cents",
+          "output_at_utc": null,
+          "rows": 500,
+          "total_cents": null
+        },
+        "candidate": {
+          "columns": {
+            "gross_cents": "INTEGER",
+            "order_id": "INTEGER"
+          },
+          "duplicates": 0,
+          "error": null,
+          "output_at_utc": "2026-12-27 06:19:45",
+          "rows": 500,
+          "total_cents": 15593750
+        },
+        "candidate_id": "A",
+        "fixture": "sales-v1",
+        "fixture_hash": "14e7a0a934822ed0551914ec5e328ae949d92bae630142d5a390d8b3d53861ff",
+        "input_hash": "973cddeb0b69bb37239292f920b3be2d4fcc2f5e4e4a175c6f094ed0454e1028",
+        "invariants": {
+          "contract": true,
+          "integrity": true,
+          "published": true,
+          "reproduced": true,
+          "totals": true
+        },
+        "limitations": [
+          "Synthetic fixture only. No live infrastructure changes.",
+          "500 known orders. Restoring a renamed column assumes unchanged values."
+        ],
+        "reason": "All fixture checks passed",
+        "result": "passed",
+        "seed": 0,
+        "window": "one batch"
+      },
+      "report_sha256": "b1fba87a49a838cab7451d5462f3ed2daeffbf3134e5234890a83ff1cfa3062c",
+      "risk": "Consumer drift",
+      "rollback": "Revert migration",
+      "schema_version": 2,
+      "status": "ready",
+      "summary": "Restore the gross_cents contract for the sales aggregate.",
+      "usage": {
+        "planner_calls": 1
+      },
+      "validation": "Compare totals",
+      "verified_by_server": true,
+      "version": 1
     },
     "decisions": [],
     "remediation_writes": 0
   },
   "blocked": {
-    "plan_id": "PLAN-DEMO00000002",
-    "incident_id": "INC-DEMO000002",
+    "plan_id": "PLAN-916E72E51786",
+    "incident_id": "INC-AAA111",
     "version": 1,
     "parent_plan_id": null,
     "status": "blocked",
     "review_state": "pending_review",
-    "report_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-    "package_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-    "created_at": "2026-12-26T11:31:00+00:00",
+    "report_sha256": "b1fba87a49a838cab7451d5462f3ed2daeffbf3134e5234890a83ff1cfa3062c",
+    "package_sha256": "fbee8f267bfe09c9cd70afc59164a9d0493831ca1f2a5f0b96edabb1b85c567b",
+    "created_at": "2026-12-27T06:19:45.658311+00:00",
     "package": {
-      "summary": "Provider quota history is denied; quota restoration is blocked until missing evidence is supplied.",
-      "selected_candidate_ids": [],
-      "blockers": ["missing_evidence:get_quota_history"]
+      "action": "restore_contract",
+      "causes": [
+        "schema"
+      ],
+      "change": "Restore original field",
+      "constraints": [],
+      "evidence_ids": [
+        "E01"
+      ],
+      "gates": {},
+      "impact": "One aggregate",
+      "incident_id": "INC-AAA111",
+      "parameters": {
+        "candidate_id": "A",
+        "fixture": "sales-v1",
+        "transform": "restore_contract"
+      },
+      "parent_plan_id": null,
+      "replay": {
+        "baseline": {
+          "columns": {
+            "net_cents": "INTEGER",
+            "order_id": "INTEGER"
+          },
+          "duplicates": 0,
+          "error": "missing gross_cents",
+          "output_at_utc": null,
+          "rows": 500,
+          "total_cents": null
+        },
+        "candidate": {
+          "columns": {
+            "gross_cents": "INTEGER",
+            "order_id": "INTEGER"
+          },
+          "duplicates": 0,
+          "error": null,
+          "output_at_utc": "2026-12-27 06:19:45",
+          "rows": 500,
+          "total_cents": 15593750
+        },
+        "candidate_id": "A",
+        "fixture": "sales-v1",
+        "fixture_hash": "14e7a0a934822ed0551914ec5e328ae949d92bae630142d5a390d8b3d53861ff",
+        "input_hash": "973cddeb0b69bb37239292f920b3be2d4fcc2f5e4e4a175c6f094ed0454e1028",
+        "invariants": {
+          "contract": true,
+          "integrity": true,
+          "published": true,
+          "reproduced": true,
+          "totals": true
+        },
+        "limitations": [
+          "Synthetic fixture only. No live infrastructure changes.",
+          "500 known orders. Restoring a renamed column assumes unchanged values."
+        ],
+        "reason": "All fixture checks passed",
+        "result": "passed",
+        "seed": 0,
+        "window": "one batch"
+      },
+      "report_sha256": "b1fba87a49a838cab7451d5462f3ed2daeffbf3134e5234890a83ff1cfa3062c",
+      "risk": "Consumer drift",
+      "rollback": "Revert migration",
+      "schema_version": 2,
+      "status": "blocked",
+      "summary": "Restore the gross_cents contract for the sales aggregate.",
+      "usage": {
+        "planner_calls": 1
+      },
+      "validation": "Compare totals",
+      "verified_by_server": false,
+      "version": 1
     },
     "decisions": [],
     "remediation_writes": 0
   },
   "pending": {
-    "plan_id": "PLAN-DEMO00000003",
-    "incident_id": "INC-DEMO000003",
-    "version": 1,
+    "job_id": "PLAN-0123456789AB",
+    "plan_id": "PLAN-0123456789AB",
     "status": "pending",
-    "review_state": "pending_review",
-    "package_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-    "status_url": "/api/plans/PLAN-DEMO00000003"
+    "incident_id": "INC-AAA111",
+    "parent_plan_id": null,
+    "status_url": "/api/plans/PLAN-0123456789AB"
   },
   "timeout": {
     "status_code": 503,
-    "detail": "Remediation planning timed out before a complete package could be verified. Diagnosis remains available."
+    "job_id": "PLAN-0123456789AB",
+    "detail": "timeout",
+    "retry": "Repeat the same request"
   },
   "version_conflict": {
     "status_code": 409,
-    "detail": "Cannot approve stale version 1; latest version is 2."
+    "detail": "Version changed."
   }
 }

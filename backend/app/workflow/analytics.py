@@ -14,11 +14,11 @@ def now():
     return datetime.now(timezone.utc)
 
 
-def start_batch(path):
+def start_batch(path, release=False):
     start = now()
     with closing(sqlite3.connect(path)) as db, db:
         db.executescript("""
-            CREATE TABLE orders(order_id INTEGER PRIMARY KEY, net_cents INTEGER);
+            CREATE TABLE orders(order_id INTEGER PRIMARY KEY, gross_cents INTEGER);
             CREATE TABLE daily_sales(amount INTEGER);
             CREATE TABLE contract(field TEXT);
             CREATE TABLE failures(at TEXT, kind TEXT);
@@ -29,6 +29,15 @@ def start_batch(path):
         db.executemany(
             "INSERT INTO orders VALUES (?,?)", [(i, i * 125) for i in range(500)]
         )
+        db.execute("INSERT INTO daily_sales SELECT SUM(gross_cents) FROM orders")
+        previous_total = db.execute("SELECT amount FROM daily_sales").fetchone()[0]
+        db.execute("ALTER TABLE orders RENAME COLUMN gross_cents TO net_cents")
+        if release:
+            db.execute(
+                "CREATE TABLE release_ledger(before_version INTEGER, after_version INTEGER)"
+            )
+            db.execute("INSERT INTO release_ledger VALUES(1,2)")
+        db.execute("DELETE FROM daily_sales")
         try:
             db.execute("INSERT INTO daily_sales SELECT SUM(gross_cents) FROM orders")
         except sqlite3.OperationalError as exc:
@@ -55,7 +64,10 @@ def start_batch(path):
         component="sales-dashboard",
         signal="data_lag",
     )
-    return AnalyticsReader(alert, path, start, end)
+    reader = AnalyticsReader(alert, path, start, end)
+    reader.baseline = dict(revision=1, total_cents=previous_total, rows=500)
+    reader.release = release
+    return reader
 
 
 class AnalyticsReader(AuditedReader):
@@ -110,6 +122,20 @@ class AnalyticsReader(AuditedReader):
                             ],
                         )
                     ]
+                )
+            elif tool == "get_recent_changes" and self.release:
+                row["source"] = "Demo release ledger"
+                before, after = db.execute(
+                    "SELECT before_version,after_version FROM release_ledger"
+                ).fetchone()
+                return self.observation(
+                    tool,
+                    "orders",
+                    self.start,
+                    dict(
+                        version_before=before, version_after=after, changed_services=1
+                    ),
+                    "release-ledger",
                 )
             elif tool == "get_schema_diff":
                 missing = scalar(

@@ -4,6 +4,7 @@ import json
 import os
 import re
 import ssl
+import time
 from datetime import datetime, timezone
 from functools import lru_cache
 from urllib.parse import urlsplit
@@ -26,6 +27,7 @@ class AuditedReader:
             at=datetime.now(timezone.utc).isoformat(),
             status="cancelled",
         )
+        start = time.monotonic()
         self.audit.append(row)
         try:
             if tool not in TOOLS or alert != self.alert:
@@ -42,6 +44,15 @@ class AuditedReader:
         except Exception:
             row["status"] = "error"
             raise
+
+        finally:
+            row.update(
+                method="read",
+                scope=dict(run=self.alert.run, site=self.alert.site),
+                duration_ms=round((time.monotonic() - start) * 1000, 3),
+                redacted=True,
+            )
+            row.setdefault("source", tool)
 
     def observation(self, tool, component, at, data, source):
         a = self.alert

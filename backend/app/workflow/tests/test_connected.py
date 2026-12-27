@@ -97,14 +97,25 @@ def test_no_auth():
 
 
 @pytest.mark.skipif(
-    os.getenv("RELAY_TEST_LOCAL_PG") != "1",
+    os.getenv("RELAY_TEST_LOCAL_PG") != "1" and not os.getenv("RELAY_TEST_PG_BIN"),
     reason="needs empty disposable localhost PG17 on port 55439",
 )
 def test_real_postgres(monkeypatch):
+    if os.getenv("RELAY_TEST_PG_BIN"):
+        import secrets
+        from backend.app.workflow.tests.test_level2_postgres import isolated_cluster
+        with isolated_cluster() as directory:
+            monkeypatch.setenv("PGPASSWORD", secrets.token_urlsafe(20))
+            exercise_monitor(monkeypatch,directory,5432)
+    else:
+        exercise_monitor(monkeypatch,"127.0.0.1",55439)
+
+
+def exercise_monitor(monkeypatch,host,port):
     def local(user="postgres"):
         return psycopg.connect(
-            host="127.0.0.1",
-            port=55439,
+            host=host,
+            port=port,
             user=user,
             dbname="postgres",
             password=os.environ["PGPASSWORD"],

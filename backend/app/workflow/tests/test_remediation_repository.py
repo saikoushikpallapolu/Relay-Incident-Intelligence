@@ -1,4 +1,4 @@
-"""Unit tests for the lean two-table remediation repository."""
+"""Unit tests for the transactional remediation repository."""
 
 import hashlib
 import json
@@ -22,7 +22,7 @@ def _sample_package(label="v1"):
     return {"b": 2, "a": {"z": label, "k": [1, 2]}, "nested": True}
 
 
-def test_schema_has_only_two_tables_and_no_review_state_column(tmp_path):
+def test_schema_has_durable_audit_and_no_review_state_column(tmp_path):
     db = tmp_path / "remediation.db"
     init_schema(db)
     conn = sqlite3.connect(db)
@@ -33,9 +33,21 @@ def test_schema_has_only_two_tables_and_no_review_state_column(tmp_path):
                 "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
             ).fetchall()
         }
-        assert tables == {"plan_packages", "plan_decisions"}
-        pkg_cols = {row[1] for row in conn.execute("PRAGMA table_info(plan_packages)").fetchall()}
-        dec_cols = {row[1] for row in conn.execute("PRAGMA table_info(plan_decisions)").fetchall()}
+        assert tables == {
+            "plan_packages",
+            "plan_decisions",
+            "plan_receipts",
+            "plan_jobs",
+            "plan_events",
+        }
+        pkg_cols = {
+            row[1]
+            for row in conn.execute("PRAGMA table_info(plan_packages)").fetchall()
+        }
+        dec_cols = {
+            row[1]
+            for row in conn.execute("PRAGMA table_info(plan_decisions)").fetchall()
+        }
         assert "review_state" not in pkg_cols
         assert "owner_id" not in pkg_cols
         assert "idempotency_key" not in dec_cols
@@ -46,7 +58,9 @@ def test_schema_has_only_two_tables_and_no_review_state_column(tmp_path):
 def test_stores_opaque_canonical_json_and_sha256_unmodified(tmp_path):
     db = tmp_path / "remediation.db"
     payload = _sample_package()
-    expected_json = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    expected_json = json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
     expected_sha = hashlib.sha256(expected_json.encode("utf-8")).hexdigest()
 
     saved = save_package(
@@ -224,7 +238,9 @@ def test_review_state_derived_from_decisions_not_package_row(tmp_path):
     assert loaded["review_state"] == "revision_requested"
 
 
-@pytest.mark.parametrize("bad_action", ["execute", "apply", "merge", "deploy", "request_changes", ""])
+@pytest.mark.parametrize(
+    "bad_action", ["execute", "apply", "merge", "deploy", "request_changes", ""]
+)
 def test_only_three_allowed_actions_accepted(tmp_path, bad_action):
     db = tmp_path / "remediation.db"
     pkg = save_package(

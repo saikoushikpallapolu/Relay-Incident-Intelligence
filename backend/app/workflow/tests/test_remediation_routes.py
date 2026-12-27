@@ -4,7 +4,6 @@ import json
 import sqlite3
 from pathlib import Path
 
-import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -15,10 +14,28 @@ from backend.app.workflow.remediation.routes import get_db_path, get_planner, ro
 def _make_client(tmp_path: Path, planner=None) -> tuple[TestClient, Path]:
     db_path = tmp_path / "runs.db"
     with sqlite3.connect(db_path) as conn:
-        conn.execute("CREATE TABLE IF NOT EXISTS history(id TEXT PRIMARY KEY, payload TEXT)")
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS history(id TEXT PRIMARY KEY, payload TEXT)"
+        )
         conn.execute(
             "INSERT INTO history VALUES (?, ?)",
-            ("INC-AAA111", json.dumps({"id": "INC-AAA111", "status": "Supported", "proofs": []})),
+            (
+                "INC-AAA111",
+                json.dumps(
+                    {
+                        "id": "INC-AAA111",
+                        "status": "Supported",
+                        "proofs": [
+                            {
+                                "key": "schema",
+                                "ordered_ids": ["E01"],
+                                "report": {"root_cause": "contract"},
+                            }
+                        ],
+                        "evidence": [{"id": "E01"}],
+                    }
+                ),
+            ),
         )
     app = FastAPI()
     app.include_router(router)
@@ -32,161 +49,212 @@ def test_no_execute_apply_merge_or_deploy_routes_exist():
     forbidden = ("execute", "apply", "merge", "deploy")
     app = FastAPI()
     app.include_router(router)
-    all_paths = [getattr(r, "path", "").lower() for r in list(app.routes) + list(server.app.routes)]
-    assert all(word not in path for path in all_paths for word in forbidden), all_paths
-
-
-def test_full_lifecycle_create_list_read_events_decide_export(tmp_path):
-    client, _ = _make_client(tmp_path)
-
-    # Missing planner + no explicit package -> 503
-    missing_planner = client.post("/api/runs/INC-AAA111/plans", json={"status": "ready"})
-    assert missing_planner.status_code == 503
-
-    # Missing incident -> 404
-    missing_inc = client.post(
-        "/api/runs/INC-NOPE/plans",
-        json={"status": "ready", "package": {"summary": "x"}},
-    )
-    assert missing_inc.status_code == 404
-
-    # Create v1 (202)
-    r1 = client.post(
-        "/api/runs/INC-AAA111/plans",
-        json={
-            "status": "ready",
-            "package": {"summary": "Restore quota to 48/s paced at 30/s <script>alert(1)</script>"},
-        },
-    )
-    assert r1.status_code == 202
-    v1 = r1.json()
-    assert v1["version"] == 1
-    assert v1["review_state"] == "pending_review"
-    assert v1["status_url"] == f"/api/plans/{v1['plan_id']}"
-
-    # Duplicate version -> 409
-    dup = client.post(
-        "/api/runs/INC-AAA111/plans",
-        json={"status": "ready", "version": 1, "package": {"summary": "dup"}},
-    )
-    assert dup.status_code == 409
-
-    # Create v2 (202)
-    r2 = client.post(
-        "/api/runs/INC-AAA111/plans",
-        json={
-            "status": "ready",
-            "parent_plan_id": v1["plan_id"],
-            "package": {"summary": "Paced 30/s drains 900 in 150 s."},
-        },
-    )
-    assert r2.status_code == 202
-    v2 = r2.json()
-    assert v2["version"] == 2
-
-    # List versions
-    listed = client.get("/api/runs/INC-AAA111/plans")
-    assert listed.status_code == 200
-    assert [v["version"] for v in listed.json()["versions"]] == [1, 2]
-
-    # Stale v1 approve -> 409
-    stale = client.post(
-        f"/api/plans/{v1['plan_id']}/decisions",
-        json={"action": "approve", "expected_sha256": v1["package_sha256"]},
-    )
-    assert stale.status_code == 409
-
-    # Digest mismatch -> 409
-    bad_sha = client.post(
-        f"/api/plans/{v2['plan_id']}/decisions",
-        json={"action": "approve", "expected_sha256": "0" * 64},
-    )
-    assert bad_sha.status_code == 409
-
-    # Approve latest ready v2 -> 201
-    approved = client.post(
-        f"/api/plans/{v2['plan_id']}/decisions",
-        json={
-            "action": "approve",
-            "expected_sha256": v2["package_sha256"],
-            "comment": "Verified offline",
-        },
-    )
-    assert approved.status_code == 201
-    assert approved.json()["review_state"] == "approved"
-
-    # Conflicting second decision -> 409
-    conflict = client.post(
-        f"/api/plans/{v2['plan_id']}/decisions",
-        json={"action": "reject", "expected_sha256": v2["package_sha256"]},
-    )
-    assert conflict.status_code == 409
-
-    # Events derived cleanly with cursor
-    ev_all = client.get(f"/api/plans/{v2['plan_id']}/events")
-    assert ev_all.status_code == 200
-    assert [e["event_type"] for e in ev_all.json()["events"]] == [
-        "package_created",
-        "decision_recorded",
+    all_paths = [
+        getattr(r, "path", "").lower()
+        for r in list(app.routes) + list(server.app.routes)
     ]
-    ev_after = client.get(f"/api/plans/{v2['plan_id']}/events?after=1")
-    assert [e["event_type"] for e in ev_after.json()["events"]] == ["decision_recorded"]
-
-    # JSON export matches read endpoint
-    read_resp = client.get(f"/api/plans/{v2['plan_id']}")
-    json_resp = client.get(f"/api/plans/{v2['plan_id']}/export/json")
-    assert read_resp.status_code == 200
-    assert json_resp.status_code == 200
-    assert json_resp.json() == read_resp.json()
-    assert json_resp.headers["content-disposition"].endswith(f'{v2["plan_id"]}.json"')
-
-    # Markdown export escapes HTML/script text and carries matching digest & review state
-    md_v1 = client.get(f"/api/plans/{v1['plan_id']}/export/md")
-    assert md_v1.status_code == 200
-    assert "text/markdown" in md_v1.headers["content-type"]
-    assert "<script>" not in md_v1.text
-    assert "&lt;script&gt;" in md_v1.text
-    assert v1["package_sha256"] in md_v1.text
-    assert "pending_review" in md_v1.text
-
-
-@pytest.mark.parametrize("bad_action", ["execute", "apply", "merge", "deploy", "request_changes"])
-def test_decision_rejects_disallowed_actions_with_422(tmp_path, bad_action):
-    client, _ = _make_client(tmp_path)
-    created = client.post(
-        "/api/runs/INC-AAA111/plans",
-        json={"status": "ready", "package": {"summary": "test"}},
-    ).json()
-    resp = client.post(
-        f"/api/plans/{created['plan_id']}/decisions",
-        json={"action": bad_action, "expected_sha256": created["package_sha256"]},
-    )
-    assert resp.status_code == 422
-
-
-def test_blocked_plan_cannot_be_approved_and_planner_hook_works(tmp_path):
-    client, _ = _make_client(
-        tmp_path,
-        planner=lambda run: {"status": "blocked", "summary": f"Blocked for {run['id']}"},
-    )
-    created = client.post("/api/runs/INC-AAA111/plans", json={}).json()
-    assert created["status"] == "blocked"
-    resp = client.post(
-        f"/api/plans/{created['plan_id']}/decisions",
-        json={"action": "approve", "expected_sha256": created["package_sha256"]},
-    )
-    assert resp.status_code == 409
-    assert client.get("/api/plans/PLAN-MISSING").status_code == 404
-    assert client.get("/api/plans/PLAN-MISSING/events").status_code == 404
-    assert client.get("/api/plans/PLAN-MISSING/export/json").status_code == 404
-    assert client.get("/api/plans/PLAN-MISSING/export/md").status_code == 404
-    assert client.get("/api/runs/INC-MISSING/plans").status_code == 404
+    assert all(word not in path for path in all_paths for word in forbidden), all_paths
 
 
 def test_sample_responses_fixture_has_all_five_states():
     fixture = json.loads(
-        (Path(__file__).resolve().parents[1] / "remediation" / "sample_responses.json").read_text()
+        (
+            Path(__file__).resolve().parents[1]
+            / "remediation"
+            / "sample_responses.json"
+        ).read_text()
     )
-    assert set(fixture) == {"ready", "blocked", "pending", "timeout", "version_conflict"}
+    assert set(fixture) == {
+        "ready",
+        "blocked",
+        "pending",
+        "timeout",
+        "version_conflict",
+    }
     assert fixture["version_conflict"]["status_code"] == 409
     assert fixture["timeout"]["status_code"] == 503
+
+
+def proposal(run, ctx):
+    return dict(
+        summary="Restore <script> contract",
+        status="ready",
+        evidence_ids=["E01"],
+        change="Restore original field",
+        action="restore_contract",
+        impact="One aggregate",
+        validation="Compare totals",
+        rollback="Revert migration",
+        risk="Consumer drift",
+        replay=dict(candidate_id="A", fixture="sales-v1", transform="restore_contract"),
+    )
+
+
+def checks(run, body):
+    assert body["replay"]["result"] == "passed"
+    return dict.fromkeys(("impact", "risk", "rollback", "evidence", "replay"), "pass")
+
+
+def decision(p, action="approve", **kwargs):
+    return (
+        dict(
+            action=action,
+            version=p["version"],
+            expected_sha256=p["package_sha256"],
+            idempotency_key="review-" + p["plan_id"],
+        )
+        | kwargs
+    )
+
+
+RUN = "/api/runs/INC-AAA111/plans"
+
+
+def test_full_lifecycle_create_list_read_events_decide_export(tmp_path):
+    from backend.app.workflow.remediation.routes import get_verifier
+
+    c, path = _make_client(tmp_path, proposal)
+    c.app.dependency_overrides[get_verifier] = lambda: checks
+    v1 = c.post(RUN, json={}).json()
+    assert v1["status"] == "ready" and c.post(RUN, json={}).json() == v1
+    url = v1["status_url"]
+    revision = decision(
+        v1, "request_further_investigation", constraints=["fixed_quota"]
+    )
+    r = c.post(url + "/decisions", json=revision)
+    assert r.status_code == 201
+    assert c.post(url + "/decisions", json=revision).json() == r.json()
+    assert c.post(url + "/decisions", json=decision(v1)).status_code == 409
+    v2 = c.post(RUN, json={"parent_plan_id": v1["plan_id"]}).json()
+    assert v2["version"] == 2 and v2["plan_id"] == r.json()["revision_job_id"]
+    assert len(c.get(RUN).json()["versions"]) == 2
+    assert (
+        c.post(
+            url + "/decisions", json=decision(v1, idempotency_key="other-key")
+        ).status_code
+        == 409
+    )
+    url = v2["status_url"]
+    for change in ({"version": 1}, {"expected_sha256": "0" * 64}):
+        assert (
+            c.post(url + "/decisions", json=decision(v2, **change)).status_code == 409
+        )
+    approved = c.post(url + "/decisions", json=decision(v2, comment="password=hidden"))
+    assert approved.status_code == 201 and approved.json()["review_state"] == "approved"
+    assert "hidden" not in approved.text
+    assert (
+        c.post(
+            url + "/decisions", json=decision(v2, "reject", idempotency_key="different")
+        ).status_code
+        == 409
+    )
+    assert c.get(url + "/export/json").json() == c.get(url).json()
+    md = c.get(url + "/export/md")
+    assert (
+        "text/markdown" in md.headers["content-type"]
+        and "attachment" in md.headers["content-disposition"]
+    )
+    assert "<script>" not in md.text and "&lt;script&gt;" in md.text
+    assert v2["package_sha256"] in md.text
+    rows = c.get(url + "/events").json()["events"]
+    assert [x["event_type"] for x in rows] == [
+        "revision_queued",
+        "planning_started",
+        "replay_completed",
+        "package_created",
+        "decision_recorded",
+    ]
+    assert c.get(url + "/events/3").json()["events"] == rows[3:]
+    other, _ = _make_client_at_other_owner(tmp_path)
+    assert other.get(url).status_code == 404
+    for suffix in ("/events", "/export/md", "/export/json"):
+        assert other.get(url + suffix).status_code == 404
+
+
+def _make_client_at_other_owner(tmp_path):
+    second = tmp_path / "other"
+    second.mkdir()
+    return _make_client(second)
+
+
+def test_client_cannot_create_or_approve_unverified_plan(tmp_path):
+    c, _ = _make_client(tmp_path)
+    assert c.post("/api/runs/INC-NOPE/plans", json={}).status_code == 404
+    for payload in (
+        {"package": {}},
+        {"report_sha256": "test"},
+        {"status": "ready"},
+        {"version": 1},
+    ):
+        assert c.post(RUN, json=payload).status_code == 422
+    plan = c.post(RUN, json={}).json()
+    assert plan["status"] == "needs_evidence"
+    assert (
+        c.post(plan["status_url"] + "/decisions", json=decision(plan)).status_code
+        == 409
+    )
+    for bad in ("execute", "apply", "merge", "deploy", "request_changes"):
+        assert (
+            c.post(
+                plan["status_url"] + "/decisions", json=decision(plan, bad)
+            ).status_code
+            == 422
+        )
+
+
+def test_missing_verifier_and_mutated_report(tmp_path):
+    c, path = _make_client(tmp_path, proposal)
+    p = c.post(RUN, json={}).json()
+    assert p["status"] == "blocked"
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "UPDATE history SET payload=?",
+            (json.dumps({"id": "INC-AAA111", "status": "changed"}),),
+        )
+    assert (
+        c.post(p["status_url"] + "/decisions", json=decision(p, "reject")).status_code
+        == 409
+    )
+
+
+def test_job_recovery_and_timeout(tmp_path):
+    def timeout(*args):
+        raise TimeoutError()
+
+    c, path = _make_client(tmp_path, timeout)
+    failure = c.post(RUN, json={})
+    assert failure.status_code == 503
+    pid = failure.json()["job_id"]
+    assert c.get("/api/plans/" + pid).json()["status"] == "timeout"
+    with sqlite3.connect(path) as db:
+        db.execute("UPDATE plan_jobs SET state='running:2000-01-01T00:00:00+00:00'")
+    assert c.get("/api/plans/" + pid).json()["status"] == "interrupted"
+    c.app.dependency_overrides[get_planner] = lambda: proposal
+    assert c.post(RUN, json={}).json()["plan_id"] == pid
+    assert "interrupted" in c.get("/api/plans/" + pid + "/events").text
+
+
+def test_eviction_removes_review_rows(tmp_path):
+    from backend.app.workflow.remediation.repository import prune_local_history
+
+    c, path = _make_client(tmp_path)
+    p = c.post(RUN, json={}).json()
+    assert (
+        c.post(
+            p["status_url"] + "/decisions",
+            json=decision(p, "request_further_investigation"),
+        ).status_code
+        == 201
+    )
+    with sqlite3.connect(path) as db:
+        db.execute("DELETE FROM history")
+        prune_local_history(db)
+        for table in (
+            "plan_packages",
+            "plan_decisions",
+            "plan_receipts",
+            "plan_jobs",
+            "plan_events",
+        ):
+            assert db.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0
+    assert c.get(p["status_url"]).status_code == 404

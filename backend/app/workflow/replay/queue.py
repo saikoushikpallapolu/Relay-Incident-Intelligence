@@ -4,7 +4,7 @@ No I/O, no network, no database, and no external dependencies.
 
 Per discrete 1-second step `t` (consistent per-second units):
     available[t] = backlog[t] + arrivals[t]
-    effective_cap[t] = min(quota[t], admission_limit[t])  (or quota[t] if unpaced)
+    effective_cap[t] = min(quota[t] / (1 + retries_per_item), admission_limit[t])
     offered[t] = min(available[t], effective_cap[t])
     request_attempts[t] = offered[t] * (1 + retries_per_item)
     completed[t] = min(offered[t], worker_capacity[t])
@@ -21,8 +21,8 @@ Limitations:
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
-from typing import Sequence
 
 Number = int | float
 SeriesOrScalar = Number | Sequence[Number]
@@ -38,7 +38,7 @@ def _check_number(value: object, name: str, *, allow_zero: bool = True) -> float
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"{name} must be a finite numeric value (bool rejected).")
     num = float(value)
-    if not math.isfinite(num):
+    if not math.isfinite(num) or num > 1e12:
         raise ValueError(f"{name} must be finite.")
     if allow_zero:
         if num < 0:
@@ -51,8 +51,8 @@ def _check_number(value: object, name: str, *, allow_zero: bool = True) -> float
 def _check_duration(duration_s: object) -> int:
     if isinstance(duration_s, bool) or not isinstance(duration_s, int):
         raise ValueError("duration_s must be a positive integer.")
-    if duration_s <= 0:
-        raise ValueError("duration_s must be positive.")
+    if not 1 <= duration_s <= 3600:
+        raise ValueError("duration_s must be between 1 and 3600.")
     return duration_s
 
 
@@ -64,7 +64,9 @@ def _expand(value: SeriesOrScalar, duration_s: int, name: str) -> tuple[float, .
             raise ValueError(
                 f"{name} length ({len(value)}) must match duration_s ({duration_s})."
             )
-        return tuple(_check_number(item, f"{name}[{i}]") for i, item in enumerate(value))
+        return tuple(
+            _check_number(item, f"{name}[{i}]") for i, item in enumerate(value)
+        )
     scalar = _check_number(value, name)
     return (scalar,) * duration_s
 
@@ -199,11 +201,21 @@ def _binding_limit(
     worker_capacity: float,
     completed: float,
 ) -> str:
-    if completed == worker_capacity and worker_capacity < available and (
-        worker_capacity < quota and (admission is None or worker_capacity < admission)
+    if (
+        completed == worker_capacity
+        and worker_capacity < available
+        and (
+            worker_capacity < quota
+            and (admission is None or worker_capacity < admission)
+        )
     ):
         return "worker_capacity"
-    if admission is not None and completed == admission and admission < quota and admission < available:
+    if (
+        admission is not None
+        and completed == admission
+        and admission < quota
+        and admission < available
+    ):
         return "admission_limit"
     if completed == quota and quota < available:
         return "quota"
@@ -254,7 +266,8 @@ def simulate_queue(
         adm = adm_series[t] if adm_series is not None else None
 
         available = backlog + arr
-        upstream_cap = min(q, adm) if adm is not None else q
+        unique_cap = q / (1 + retry_factor)
+        upstream_cap = min(unique_cap, adm) if adm is not None else unique_cap
         offered = min(available, upstream_cap)
         retry_attempts = offered * retry_factor
         request_attempts = offered + retry_attempts
@@ -264,7 +277,7 @@ def simulate_queue(
         saturated = offered > cap
         headroom = cap - offered
 
-        binding = _binding_limit(available, q, adm, cap, completed)
+        binding = _binding_limit(available, unique_cap, adm, cap, completed)
         steps.append(
             QueueStep(
                 second=t,
@@ -302,11 +315,17 @@ def simulate_queue(
 
     # Constant-rate drain summary uses the mean arrival/effective rates over the horizon.
     mean_arr = total_arrivals / horizon
-    mean_quota = sum(quota_series) / horizon
-    mean_cap = sum(cap_series) / horizon
-    effective_rate = min(mean_quota, mean_cap)
-    if adm_series is not None:
-        effective_rate = min(effective_rate, sum(adm_series) / horizon)
+    effective_rate = (
+        sum(
+            min(
+                q / (1 + retry_factor),
+                cap_series[i],
+                adm_series[i] if adm_series else math.inf,
+            )
+            for i, q in enumerate(quota_series)
+        )
+        / horizon
+    )
     drain = estimate_drain_time(start_backlog, mean_arr, effective_rate)
 
     return QueueReplayResult(

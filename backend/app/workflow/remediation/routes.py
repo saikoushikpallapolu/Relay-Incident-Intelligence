@@ -1,62 +1,41 @@
-"""Lean HTTP routes for remediation packages, exports, and human decisions.
-
-Backed solely by the two-table repository (`plan_packages`, `plan_decisions`):
-- No execute, apply, merge, or deploy endpoint exists.
-- `review_state` and `/events` are derived from the immutable package and decision rows.
-- Uses lazy DB lookup and FastAPI dependencies so tests inject temporary SQLite DBs cleanly.
-"""
+"""Server-owned plans. Approval only records a decision."""
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import html
+import inspect
+from concurrent.futures import ThreadPoolExecutor
 import json
 import re
-import sqlite3
-from collections.abc import Callable
-from contextlib import closing
-from pathlib import Path
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..replay import ReplayRequest, compare
 from .repository import (
     ConflictError,
     NotFoundError,
+    _utc_now,
+    event,
+    events,
     get_package,
     list_versions,
     record_decision,
     save_package,
 )
+from .store import get_db_path as get_db_path
+from .store import run_record, session
 
 router = APIRouter(tags=["remediation"])
 
 _SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
-_FORBIDDEN_ROUTE_WORDS = ("execute", "apply", "merge", "deploy")
-
-
-def get_db_path() -> Path:
-    """Resolve the active SQLite file lazily (avoids circular import with server.py)."""
-    from .. import server
-
-    sid = server.visitor.get()
-    return server.DB.with_name(f"{sid}.sqlite") if sid else server.DB
-
-
-def get_run_record(incident_id: str, db_path: Path = Depends(get_db_path)) -> dict[str, Any] | None:
-    """Read an existing saved incident report from Relay's `history` table if present."""
-    if not db_path.exists():
-        return None
-    with closing(sqlite3.connect(db_path, timeout=4)) as conn:
-        has_history = conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='history'"
-        ).fetchone()
-        if not has_history:
-            return None
-        row = conn.execute("SELECT payload FROM history WHERE id = ?", (incident_id,)).fetchone()
-    return json.loads(row[0]) if row else None
+_PROVIDERS = ThreadPoolExecutor(max_workers=4, thread_name_prefix="relay-planning")
 
 
 def _safe_filename(plan_id: str, ext: str) -> str:
@@ -66,7 +45,13 @@ def _safe_filename(plan_id: str, ext: str) -> str:
 
 
 def _report_sha256(run: dict[str, Any]) -> str:
-    canonical = json.dumps(run, sort_keys=True, separators=(",", ":"), allow_nan=False, ensure_ascii=False)
+    canonical = json.dumps(
+        {k: v for k, v in run.items() if k not in ("review", "reviews", "reviewed")},
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+        ensure_ascii=False,
+    )
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
@@ -88,7 +73,12 @@ def _export_envelope(pkg: dict[str, Any]) -> dict[str, Any]:
 
 
 def _esc(value: Any) -> str:
-    return html.escape(str(value), quote=True)
+    return (
+        html.escape(str(value), quote=True)
+        .replace(chr(96), "&#96;")
+        .replace("[", "&#91;")
+        .replace("]", "&#93;")
+    )
 
 
 def _render_markdown(pkg: dict[str, Any]) -> str:
@@ -105,12 +95,24 @@ def _render_markdown(pkg: dict[str, Any]) -> str:
         f"- **Report SHA-256:** `{_esc(env['report_sha256'])}`",
         f"- **Package SHA-256:** `{_esc(env['package_sha256'])}`",
         f"- **Created (UTC):** `{_esc(env['created_at'])}`",
-        f"- **External remediation writes:** `0`",
+        "- **External remediation writes:** `0`",
         "",
         "## Summary",
         "",
         _esc(body.get("summary", "No summary provided.")),
         "",
+        *[
+            f"## {key.title()}\n\n{_esc(body[key])}\n"
+            for key in (
+                "change",
+                "impact",
+                "risk",
+                "validation",
+                "rollback",
+                "evidence_ids",
+            )
+            if body.get(key)
+        ],
         "## Decisions",
         "",
     ]
@@ -138,127 +140,320 @@ def _render_markdown(pkg: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _derive_events(pkg: dict[str, Any]) -> list[dict[str, Any]]:
-    events: list[dict[str, Any]] = [
-        {
-            "seq": 1,
-            "event_type": "package_created",
-            "plan_id": pkg["plan_id"],
-            "incident_id": pkg["incident_id"],
-            "version": pkg["version"],
-            "status": pkg["status"],
-            "package_sha256": pkg["package_sha256"],
-            "at": pkg["created_at"],
-        }
-    ]
-    for idx, dec in enumerate(pkg["decisions"], start=2):
-        events.append(
-            {
-                "seq": idx,
-                "event_type": "decision_recorded",
-                "plan_id": pkg["plan_id"],
-                "decision_id": dec["decision_id"],
-                "action": dec["action"],
-                "review_state": pkg["review_state"],
-                "package_sha256": dec["package_sha256"],
-                "at": dec["created_at"],
-            }
-        )
-    return events
+def safe_text(value):
+    if re.search(
+        r"(?i)(://|bearer\s|password|secret|api[-_ ]?key|token\s*[:=]|[a-z0-9_-]{36,})",
+        value,
+    ):
+        return "[redacted]"
+    return " ".join(value.split())
 
 
-class CreatePlanRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    status: Literal["ready", "blocked", "pending", "needs_evidence", "stale"] = "ready"
-    version: int | None = Field(default=None, ge=1)
-    parent_plan_id: str | None = Field(default=None, max_length=64)
-    report_sha256: str | None = Field(default=None, min_length=1, max_length=128)
-    package: dict[str, Any] | None = None
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
 
 
-class DecisionRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class CreatePlanRequest(Strict):
+    parent_plan_id: str | None = Field(None, pattern=r"^PLAN-[A-F0-9]{12}$")
+    idempotency_key: str | None = Field(None, pattern=r"^[A-Za-z0-9_-]{8,80}$")
 
+
+class DecisionRequest(Strict):
     action: Literal["approve", "reject", "request_further_investigation"]
-    expected_sha256: str = Field(min_length=1, max_length=128)
-    comment: str | None = Field(default=None, max_length=2000)
+    version: int = Field(ge=1)
+    expected_sha256: str = Field(pattern="^[a-f0-9]{64}$")
+    idempotency_key: str = Field(pattern=r"^[A-Za-z0-9_-]{8,80}$")
+    comment: str | None = Field(None, max_length=1000)
+    constraints: list[Literal["fixed_quota", "no_schema_change", "no_downtime"]] = (
+        Field(default_factory=list, max_length=3)
+    )
 
 
-def get_planner() -> Callable[[dict[str, Any]], dict[str, Any]] | None:
-    """Optional planner hook supplied by Person 2 (not connected yet)."""
-    return None
+class Proposal(Strict):
+    status: Literal["ready", "blocked", "needs_evidence"]
+    summary: str = Field(min_length=1, max_length=500)
+    action: Literal["pace_queue", "restore_contract", "investigate"] = "investigate"
+    change: str = Field("", max_length=1000)
+    impact: str = Field("", max_length=1000)
+    risk: str = Field("", max_length=1000)
+    validation: str = Field("", max_length=1000)
+    rollback: str = Field("", max_length=1000)
+    evidence_ids: list[str] = Field(default_factory=list, max_length=32)
+    replay: ReplayRequest | None = None
+
+
+def get_planner():
+    """Override with Person 2's trusted provider via FastAPI dependency_overrides."""
+    return
+
+
+def get_verifier():
+    """Person 3 returns explicit independent gate verdicts. Absence never permits approval."""
+    return
+
+
+async def invoke(fn, *args):
+    import copy
+
+    args = copy.deepcopy(args)
+    if inspect.iscoroutinefunction(fn):
+        return await fn(*args)
+    result = await asyncio.get_running_loop().run_in_executor(_PROVIDERS, fn, *args)
+    return await result if inspect.isawaitable(result) else result
+
+
+async def generate(run, planner, verifier, context):
+    if planner:
+        draft = Proposal.model_validate(await invoke(planner, run, context))
+    else:
+        draft = Proposal(
+            status="needs_evidence",
+            summary="No verified recommendation. Connect a planner and check the evidence.",
+        )
+    body = draft.model_dump(exclude={"replay"})
+    for name, value in body.items():
+        if isinstance(value, str):
+            body[name] = safe_text(value)
+    supported = [
+        p for p in run.get("proofs", []) if p.get("report", {}).get("root_cause")
+    ]
+    refs = {ref for proof in supported for ref in proof.get("ordered_ids", [])}
+    ids = {item.get("id") for item in run.get("evidence", [])}
+    if not set(draft.evidence_ids) <= ids:
+        raise ValueError("invalid evidence")
+    body.update(
+        schema_version=2,
+        **context,
+        verified_by_server=False,
+        causes=[p["key"] for p in supported],
+        gates={},
+        usage={"planner_calls": int(planner is not None)},
+    )
+    if draft.replay:
+        result = await asyncio.to_thread(compare, draft.replay)
+        body["replay"] = result.model_dump()
+        body["parameters"] = draft.replay.model_dump(
+            exclude={"load", "timeout_ms"}, exclude_none=True
+        )
+    if draft.status == "ready":
+        expected = "quota" if draft.action == "pace_queue" else "schema"
+        relevant = {
+            ref
+            for proof in supported
+            if proof.get("key") == expected
+            for ref in proof.get("ordered_ids", [])
+        }
+        checks = ("summary", "change", "impact", "risk", "validation", "rollback")
+        if (
+            not relevant.intersection(draft.evidence_ids)
+            or not set(draft.evidence_ids) <= refs
+            or not all(body[k] and body[k] != "[redacted]" for k in checks)
+            or draft.action == "investigate"
+            or not draft.replay
+            or body["replay"]["result"] != "passed"
+            or (draft.action == "pace_queue") != (draft.replay.fixture == "queue-v1")
+            or (
+                "fixed_quota" in context["constraints"]
+                and draft.replay.quota is not None
+            )
+            or (
+                "no_schema_change" in context["constraints"]
+                and draft.action == "restore_contract"
+            )
+        ):
+            body["status"] = "blocked"
+        elif verifier:
+            gates = await invoke(verifier, run, body)
+            if (
+                isinstance(gates, dict)
+                and set(gates) == {"evidence", "impact", "risk", "rollback", "replay"}
+                and all(g in ("pass", "fail", "unknown") for g in gates.values())
+            ):
+                body["gates"] = gates
+                body["verified_by_server"] = all(g == "pass" for g in gates.values())
+        if not body["verified_by_server"]:
+            body["status"] = "blocked"
+    return body
+
+
+def accepted(pkg):
+    keys = (
+        "plan_id",
+        "incident_id",
+        "version",
+        "status",
+        "review_state",
+        "package_sha256",
+    )
+    return {k: pkg[k] for k in keys} | dict(
+        job_id=pkg["plan_id"], status_url=f"/api/plans/{pkg['plan_id']}"
+    )
+
+
+def job_status(db, pid):
+    row = db.execute(
+        "SELECT incident_id,state,parent_id FROM plan_jobs WHERE job_id=?", (pid,)
+    ).fetchone()
+    if row is None:
+        raise HTTPException(404, "Plan not found")
+    state = row[1]
+    if state.startswith("running:"):
+        until = datetime.fromisoformat(state.split(":", 1)[1])
+        state = "pending" if until > datetime.now(UTC) else "interrupted"
+    return dict(
+        job_id=pid,
+        plan_id=pid,
+        status=state,
+        incident_id=row[0],
+        parent_plan_id=row[2],
+        status_url=f"/api/plans/{pid}",
+    )
 
 
 @router.post("/api/runs/{incident_id}/plans", status_code=202)
 def create_plan(
     incident_id: str,
     body: CreatePlanRequest,
-    response: Response,
-    db_path: Path = Depends(get_db_path),
-    planner: Callable[[dict[str, Any]], dict[str, Any]] | None = Depends(get_planner),
+    db=Depends(session),
+    planner=Depends(get_planner),
+    verifier=Depends(get_verifier),
 ):
     if not _SAFE_ID.fullmatch(incident_id):
-        raise HTTPException(422, "Invalid incident identifier.")
-    run = get_run_record(incident_id, db_path)
-    if run is None and body.report_sha256 is None:
-        raise HTTPException(404, "Incident not found.")
-
-    if body.package is not None:
-        package_dict = body.package
-        status = body.status
-    elif planner is not None and run is not None:
-        generated = planner(run)
-        package_dict = generated
-        status = str(generated.get("status", body.status))
-    else:
-        raise HTTPException(
-            503,
-            "Remediation planner is not connected yet. Supply a package payload or wait for planner integration.",
+        raise HTTPException(422, "Invalid incident")
+    run = run_record(db, incident_id)
+    if not run or run.get("id") != incident_id:
+        raise HTTPException(404, "Incident not found")
+    digest = _report_sha256(run)
+    parent = body.parent_plan_id
+    key = "revision-" + parent if parent else "new-" + (body.idempotency_key or digest)
+    prior = db.execute(
+        "SELECT job_id,report_digest,state FROM plan_jobs WHERE incident_id=? AND request_key=?",
+        (incident_id, key),
+    ).fetchone()
+    if prior:
+        if digest != prior[1]:
+            raise HTTPException(409, "Report changed. Start a new plan.")
+        if prior[2] == "complete":
+            return accepted(get_package(db, prior[0]))
+    running = db.execute(
+        "SELECT job_id FROM plan_jobs WHERE incident_id=? AND state LIKE ?",
+        (incident_id, "running:%"),
+    ).fetchall()
+    for (job_id,) in running:
+        info = job_status(db, job_id)
+        if info["status"] == "pending":
+            return info
+        db.execute("UPDATE plan_jobs SET state='interrupted' WHERE job_id=?", (job_id,))
+        event(db, job_id, "interrupted", {})
+    versions = list_versions(db, incident_id)
+    job_count = db.execute(
+        "SELECT count(*) FROM plan_jobs WHERE incident_id=?", (incident_id,)
+    ).fetchone()[0]
+    if len(versions) >= 20 or (not prior and job_count >= 24):
+        raise HTTPException(429, "Version budget exhausted")
+    constraints = []
+    if parent:
+        if (
+            not prior
+            or not versions
+            or versions[-1]["plan_id"] != parent
+            or versions[-1]["review_state"] != "revision_requested"
+        ):
+            raise HTTPException(409, "Revision requires the latest review request")
+        constraints = versions[-1]["decisions"][0]["constraints"]
+    elif (
+        versions
+        and versions[-1]["report_sha256"] == digest
+        and db.execute(
+            "SELECT 1 FROM plan_jobs WHERE job_id=?", (versions[-1]["plan_id"],)
+        ).fetchone()
+    ):
+        return accepted(versions[-1])
+    version = len(versions) + 1
+    pid = prior[0] if prior else "PLAN-" + uuid4().hex[:12].upper()
+    if not prior:
+        db.execute(
+            "INSERT INTO plan_jobs(job_id,incident_id,request_key,parent_id,report_digest,state,created_at) VALUES(?,?,?,?,?,?,?)",
+            (pid, incident_id, key, parent, digest, "queued", _utc_now()),
         )
-
-    existing = list_versions(db_path, incident_id)
-    next_version = (existing[-1]["version"] + 1) if existing else 1
-    version = body.version if body.version is not None else next_version
-    report_sha = body.report_sha256 or (_report_sha256(run) if run is not None else "")
-
+    if db.postgres and not db.source:
+        db.execute(
+            "INSERT INTO plan_reports(incident_id,payload) VALUES(?,?) ON CONFLICT(owner_key,incident_id) DO UPDATE SET payload=excluded.payload",
+            (incident_id, json.dumps(run, allow_nan=False)),
+        )
+    ctx = dict(
+        incident_id=incident_id,
+        report_sha256=digest,
+        version=version,
+        parent_plan_id=parent,
+        constraints=constraints,
+    )
+    attempts = db.execute(
+        "SELECT count(*) FROM plan_events WHERE plan_id=? AND event_type='planning_started'",
+        (pid,),
+    ).fetchone()[0]
+    if attempts >= 4:
+        raise HTTPException(429, "Retry budget exhausted")
+    lease = "running:" + (datetime.now(UTC) + timedelta(seconds=15)).isoformat()
+    db.execute("UPDATE plan_jobs SET state=? WHERE job_id=?", (lease, pid))
+    event(db, pid, "planning_started", dict(version=version))
+    db.conn.commit()  # Make progress visible. Never hold a lock during planning.
+    failure = None
     try:
-        saved = save_package(
-            db_path,
+
+        async def build():
+            async with asyncio.timeout(6):
+                return await generate(run, planner, verifier, ctx)
+
+        package = asyncio.run(build())
+    except Exception as exc:
+        failure = "timeout" if isinstance(exc, TimeoutError) else "invalid_proposal"
+    db.resume()
+    current = db.execute(
+        "SELECT state FROM plan_jobs WHERE job_id=?", (pid,)
+    ).fetchone()
+    if not current or current[0] != lease:
+        raise HTTPException(409, "Job superseded")
+    if _report_sha256(run_record(db, incident_id) or {}) != digest:
+        db.execute("UPDATE plan_jobs SET state='stale' WHERE job_id=?", (pid,))
+        event(db, pid, "stale", {})
+        return JSONResponse({"detail": "Report changed during planning"}, 409)
+    if failure:
+        kind = failure
+        db.execute("UPDATE plan_jobs SET state=? WHERE job_id=?", (kind, pid))
+        event(db, pid, kind, {})
+        return JSONResponse(
+            {"job_id": pid, "detail": kind, "retry": "Repeat the same request"}, 503
+        )
+    if package.get("replay"):
+        event(db, pid, "replay_completed", dict(result=package["replay"]["result"]))
+    try:
+        pkg = save_package(
+            db,
             incident_id=incident_id,
+            plan_id=pid,
             version=version,
-            status=status,
-            report_sha256=report_sha,
-            package=package_dict,
-            parent_plan_id=body.parent_plan_id,
+            parent_plan_id=parent,
+            status=package["status"],
+            report_sha256=digest,
+            package=package,
         )
     except ConflictError as exc:
-        raise HTTPException(409, str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
-
-    response.headers["Cache-Control"] = "no-store"
-    return {
-        "plan_id": saved["plan_id"],
-        "incident_id": saved["incident_id"],
-        "version": saved["version"],
-        "status": saved["status"],
-        "review_state": saved["review_state"],
-        "package_sha256": saved["package_sha256"],
-        "status_url": f"/api/plans/{saved['plan_id']}",
-    }
+        raise HTTPException(409, "Version conflict") from exc
+    db.execute("UPDATE plan_jobs SET state='complete' WHERE job_id=?", (pid,))
+    return accepted(pkg)
 
 
 @router.get("/api/runs/{incident_id}/plans")
 def get_incident_plans(
     incident_id: str,
     response: Response,
-    db_path: Path = Depends(get_db_path),
+    db_path=Depends(session),
 ):
     if not _SAFE_ID.fullmatch(incident_id):
         raise HTTPException(422, "Invalid incident identifier.")
     versions = list_versions(db_path, incident_id)
-    if not versions and get_run_record(incident_id, db_path) is None:
+    if not versions and run_record(db_path, incident_id) is None:
         raise HTTPException(404, "Incident not found.")
     response.headers["Cache-Control"] = "no-store"
     return {
@@ -282,38 +477,38 @@ def get_incident_plans(
 def read_plan(
     plan_id: str,
     response: Response,
-    db_path: Path = Depends(get_db_path),
+    db_path=Depends(session),
 ):
     if not _SAFE_ID.fullmatch(plan_id):
         raise HTTPException(422, "Invalid plan identifier.")
     pkg = get_package(db_path, plan_id)
     if pkg is None:
-        raise HTTPException(404, "Plan not found.")
+        return job_status(db_path, plan_id)
     response.headers["Cache-Control"] = "no-store"
     return _export_envelope(pkg)
 
 
+@router.get("/api/plans/{plan_id}/events/{after}")
 @router.get("/api/plans/{plan_id}/events")
 def read_plan_events(
     plan_id: str,
     response: Response,
     after: int = 0,
-    db_path: Path = Depends(get_db_path),
+    db_path=Depends(session),
 ):
     if not _SAFE_ID.fullmatch(plan_id):
         raise HTTPException(422, "Invalid plan identifier.")
-    if after < 0:
+    if not 0 <= after <= 2147483647:
         raise HTTPException(422, "Cursor 'after' must be non-negative.")
     pkg = get_package(db_path, plan_id)
     if pkg is None:
-        raise HTTPException(404, "Plan not found.")
-    all_events = _derive_events(pkg)
-    events = [ev for ev in all_events if ev["seq"] > after]
+        job_status(db_path, plan_id)
+    entries = events(db_path, plan_id, after)
     response.headers["Cache-Control"] = "no-store"
     return {
         "plan_id": plan_id,
-        "events": events,
-        "next_cursor": events[-1]["seq"] if events else after,
+        "events": entries,
+        "next_cursor": entries[-1]["seq"] if entries else after,
     }
 
 
@@ -322,17 +517,36 @@ def create_decision(
     plan_id: str,
     body: DecisionRequest,
     response: Response,
-    db_path: Path = Depends(get_db_path),
+    db_path=Depends(session),
 ):
     if not _SAFE_ID.fullmatch(plan_id):
         raise HTTPException(422, "Invalid plan identifier.")
+    pkg = get_package(db_path, plan_id)
+    if not pkg:
+        raise HTTPException(404, "Unknown plan")
+    run = run_record(db_path, pkg["incident_id"])
+    if not run:
+        raise HTTPException(404, "Incident unavailable")
+    job = db_path.execute(
+        "SELECT state FROM plan_jobs WHERE job_id=?", (plan_id,)
+    ).fetchone()
+    if not job or job[0] != "complete":
+        raise HTTPException(409, "Legacy proposal. Rebuild from verified evidence.")
+    if body.action == "request_further_investigation" and pkg["version"] >= 20:
+        raise HTTPException(429, "Version budget exhausted")
+    if body.action == "approve" and not pkg["package"].get("verified_by_server"):
+        raise HTTPException(409, "Independent checks have not passed")
     try:
         decision = record_decision(
             db_path,
             plan_id=plan_id,
             expected_sha256=body.expected_sha256,
             action=body.action,
-            comment=body.comment,
+            comment=safe_text(body.comment) if body.comment else None,
+            request_key=body.idempotency_key,
+            constraints=body.constraints,
+            expected_version=body.version,
+            current_digest=_report_sha256(run),
         )
     except NotFoundError as exc:
         raise HTTPException(404, str(exc)) from exc
@@ -348,7 +562,7 @@ def create_decision(
 @router.get("/api/plans/{plan_id}/export/json")
 def export_plan_json(
     plan_id: str,
-    db_path: Path = Depends(get_db_path),
+    db_path=Depends(session),
 ):
     filename = _safe_filename(plan_id, "json")
     pkg = get_package(db_path, plan_id)
@@ -367,7 +581,7 @@ def export_plan_json(
 @router.get("/api/plans/{plan_id}/export/md")
 def export_plan_markdown(
     plan_id: str,
-    db_path: Path = Depends(get_db_path),
+    db_path=Depends(session),
 ):
     filename = _safe_filename(plan_id, "md")
     pkg = get_package(db_path, plan_id)

@@ -1,21 +1,18 @@
-"""Immutable SQLite storage for versioned remediation packages and human decisions.
-
-Intentionally lean:
-- Only two tables: `plan_packages` (insert-only) and `plan_decisions` (insert-only).
-- `review_state` is always derived from `plan_decisions`, never stored on `plan_packages`.
-- No jobs table, no events table, no idempotency keys, no owner scoping, no auth.
-"""
+"""Immutable review packages with atomic, replay-safe decisions."""
 
 from __future__ import annotations
 
 import hashlib
 import json
 import sqlite3
+from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 from uuid import uuid4
+
+from .store import Session
 
 ALLOWED_ACTIONS: tuple[str, ...] = (
     "approve",
@@ -30,6 +27,19 @@ _ACTION_TO_REVIEW_STATE: dict[str, str] = {
 }
 
 _SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS plan_jobs (
+ job_id TEXT PRIMARY KEY, incident_id TEXT NOT NULL, request_key TEXT NOT NULL,
+ parent_id TEXT, report_digest TEXT NOT NULL, state TEXT NOT NULL,
+ created_at TEXT NOT NULL, UNIQUE(incident_id, request_key)
+);
+CREATE TABLE IF NOT EXISTS plan_events (
+ plan_id TEXT NOT NULL, seq INTEGER NOT NULL, event_type TEXT NOT NULL,
+ created_at TEXT NOT NULL, detail TEXT NOT NULL, PRIMARY KEY(plan_id,seq)
+);
+CREATE TABLE IF NOT EXISTS plan_receipts (
+ request_key TEXT PRIMARY KEY, plan_id TEXT UNIQUE NOT NULL,
+ request_digest TEXT NOT NULL, actor TEXT NOT NULL, revision_id TEXT, constraints_json TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS plan_packages (
     plan_id        TEXT PRIMARY KEY,
     incident_id    TEXT NOT NULL,
@@ -91,7 +101,7 @@ class NotFoundError(RepositoryError):
 
 
 def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _canonical_json(package: dict[str, Any] | list[Any]) -> tuple[str, str]:
@@ -108,6 +118,9 @@ def _canonical_json(package: dict[str, Any] | list[Any]) -> tuple[str, str]:
 
 @contextmanager
 def _open(db: sqlite3.Connection | str | Path) -> Iterator[sqlite3.Connection]:
+    if isinstance(db, Session):
+        yield db
+        return
     if isinstance(db, sqlite3.Connection):
         db.execute("PRAGMA foreign_keys = ON")
         db.executescript(_SCHEMA_SQL)
@@ -125,12 +138,14 @@ def _open(db: sqlite3.Connection | str | Path) -> Iterator[sqlite3.Connection]:
 
 
 def init_schema(db: sqlite3.Connection | str | Path) -> None:
-    """Create `plan_packages` and `plan_decisions` if they do not already exist."""
+    """Create local planning, package, receipt and audit tables."""
     with _open(db):
         pass
 
 
-def _row_dict(cols: tuple[str, ...], row: sqlite3.Row | tuple[Any, ...]) -> dict[str, Any]:
+def _row_dict(
+    cols: tuple[str, ...], row: sqlite3.Row | tuple[Any, ...]
+) -> dict[str, Any]:
     return dict(zip(cols, row))
 
 
@@ -139,7 +154,39 @@ def _decisions_for(conn: sqlite3.Connection, plan_id: str) -> list[dict[str, Any
         f"SELECT {', '.join(_DEC_COLS)} FROM plan_decisions WHERE plan_id = ? ORDER BY created_at, decision_id",
         (plan_id,),
     ).fetchall()
-    return [_row_dict(_DEC_COLS, r) for r in rows]
+    decisions = [_row_dict(_DEC_COLS, r) for r in rows]
+    receipt = conn.execute(
+        "SELECT actor,revision_id,constraints_json FROM plan_receipts WHERE plan_id=?",
+        (plan_id,),
+    ).fetchone()
+    if receipt and decisions:
+        decisions[0].update(
+            actor=receipt[0],
+            revision_job_id=receipt[1],
+            constraints=json.loads(receipt[2]),
+        )
+    return decisions
+
+
+def event(conn, pid, kind, detail):
+    seq = conn.execute(
+        "SELECT COALESCE(MAX(seq),0)+1 FROM plan_events WHERE plan_id=?", (pid,)
+    ).fetchone()[0]
+    conn.execute(
+        "INSERT INTO plan_events(plan_id,seq,event_type,created_at,detail) VALUES(?,?,?,?,?)",
+        (pid, seq, kind, _utc_now(), json.dumps(detail, allow_nan=False)),
+    )
+
+
+def events(conn, pid, after):
+    rows = conn.execute(
+        "SELECT seq,event_type,created_at,detail FROM plan_events WHERE plan_id=? AND seq>? ORDER BY seq LIMIT 100",
+        (pid, after),
+    ).fetchall()
+    return [
+        dict(seq=i, event_type=k, created_at=t, detail=json.loads(d))
+        for i, k, t, d in rows
+    ]
 
 
 def _derive_review_state(decisions: list[dict[str, Any]]) -> str:
@@ -186,7 +233,8 @@ def save_package(
 
     with _open(db) as conn:
         try:
-            conn.execute("BEGIN IMMEDIATE")
+            if not isinstance(conn, Session):
+                conn.execute("BEGIN IMMEDIATE")
             conn.execute(
                 f"INSERT INTO plan_packages ({', '.join(_PKG_COLS)}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
@@ -201,9 +249,17 @@ def save_package(
                     created_at,
                 ),
             )
-            conn.execute("COMMIT")
+            event(
+                conn,
+                pid,
+                "package_created",
+                dict(version=version, status=status, sha256=digest),
+            )
+            if not isinstance(conn, Session):
+                conn.execute("COMMIT")
         except sqlite3.IntegrityError as exc:
-            conn.execute("ROLLBACK")
+            if not isinstance(conn, Session):
+                conn.execute("ROLLBACK")
             raise ConflictError(
                 f"Package already exists for incident_id={incident_id!r}, version={version}."
             ) from exc
@@ -250,6 +306,10 @@ def record_decision(
     expected_sha256: str,
     action: str,
     comment: str | None = None,
+    request_key: str | None = None,
+    constraints: list[str] | None = None,
+    expected_version: int | None = None,
+    current_digest: str | None = None,
 ) -> dict[str, Any]:
     """Record a human decision against a frozen package version.
 
@@ -269,7 +329,8 @@ def record_decision(
 
     with _open(db) as conn:
         try:
-            conn.execute("BEGIN IMMEDIATE")
+            if not isinstance(conn, Session):
+                conn.execute("BEGIN IMMEDIATE")
             row = conn.execute(
                 f"SELECT {', '.join(_PKG_COLS)} FROM plan_packages WHERE plan_id = ?",
                 (plan_id,),
@@ -279,11 +340,48 @@ def record_decision(
 
             pkg = _row_dict(_PKG_COLS, row)
 
+            actor = conn.actor if isinstance(conn, Session) else "local-reviewer"
+            content = _canonical_json(
+                [
+                    plan_id,
+                    action,
+                    expected_sha256,
+                    expected_version,
+                    comment,
+                    constraints,
+                    actor,
+                ]
+            )[1]
+            if request_key:
+                prior = conn.execute(
+                    "SELECT request_digest FROM plan_receipts WHERE request_key=?",
+                    (request_key,),
+                ).fetchone()
+                if prior:
+                    if prior[0] != content:
+                        raise ConflictError(
+                            "Idempotency key reused with a different decision."
+                        )
+                    decision = _decisions_for(conn, plan_id)[0]
+                    if not isinstance(conn, Session):
+                        conn.execute("COMMIT")
+                    return dict(
+                        **decision, review_state=_ACTION_TO_REVIEW_STATE[action]
+                    )
+            if current_digest is not None and current_digest != pkg["report_sha256"]:
+                raise ConflictError("Report changed. Generate a new proposal.")
+            if expected_version is not None and expected_version != pkg["version"]:
+                raise ConflictError("Version changed.")
+            if (
+                _canonical_json(json.loads(pkg["package_json"]))[1]
+                != pkg["package_sha256"]
+            ):
+                raise ConflictError("Stored package changed.")
             if expected_sha256 != pkg["package_sha256"]:
                 raise ConflictError("Package digest does not match the stored version.")
 
-            if action == "approve":
-                if pkg["status"] != "ready":
+            if action == "approve" or isinstance(conn, Session):
+                if action == "approve" and pkg["status"] != "ready":
                     raise ConflictError(
                         f"Cannot approve package with status {pkg['status']!r}; status must be 'ready'."
                     )
@@ -317,9 +415,43 @@ def record_decision(
                     created_at,
                 ),
             )
-            conn.execute("COMMIT")
+            revision = None
+            if action == "request_further_investigation":
+                revision = "PLAN-" + uuid4().hex[:12].upper()
+                conn.execute(
+                    "INSERT INTO plan_jobs(job_id,incident_id,request_key,parent_id,report_digest,state,created_at) VALUES(?,?,?,?,?,?,?)",
+                    (
+                        revision,
+                        pkg["incident_id"],
+                        "revision-" + plan_id,
+                        plan_id,
+                        pkg["report_sha256"],
+                        "queued",
+                        created_at,
+                    ),
+                )
+                event(conn, revision, "revision_queued", dict(parent=plan_id))
+            conn.execute(
+                "INSERT INTO plan_receipts(request_key,plan_id,request_digest,actor,revision_id,constraints_json) VALUES(?,?,?,?,?,?)",
+                (
+                    request_key or decision_id,
+                    plan_id,
+                    content,
+                    actor,
+                    revision,
+                    json.dumps(constraints or []),
+                ),
+            )
+            event(
+                conn,
+                plan_id,
+                "decision_recorded",
+                dict(actor=actor, action=action, revision_job_id=revision),
+            )
+            if not isinstance(conn, Session):
+                conn.execute("COMMIT")
         except Exception:
-            if conn.in_transaction:
+            if not isinstance(conn, Session) and conn.in_transaction:
                 conn.execute("ROLLBACK")
             raise
 
@@ -328,5 +460,24 @@ def record_decision(
             (decision_id,),
         ).fetchone()
         decision = _row_dict(_DEC_COLS, dec_row)
+        decision.update(
+            actor=actor, revision_job_id=revision, constraints=constraints or []
+        )
         decision["review_state"] = _ACTION_TO_REVIEW_STATE[action]
         return decision
+
+
+def prune_local_history(db):
+    """Mirror the local 100-report retention window in the same write transaction."""
+    if not db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='plan_jobs'"
+    ).fetchone():
+        return
+    expired = """SELECT plan_id FROM plan_packages WHERE incident_id NOT IN (SELECT id FROM history)
+                 UNION SELECT job_id FROM plan_jobs WHERE incident_id NOT IN (SELECT id FROM history)"""
+    for table in ("plan_receipts", "plan_events", "plan_decisions"):
+        db.execute(f"DELETE FROM {table} WHERE plan_id IN ({expired})")
+    for table in ("plan_packages", "plan_jobs"):
+        db.execute(
+            f"DELETE FROM {table} WHERE incident_id NOT IN (SELECT id FROM history)"
+        )

@@ -1,0 +1,55 @@
+{
+  "version": 2,
+  "mapping": {
+    "component": "warehouse/eu-west/orders",
+    "tenant": "privateTenant",
+    "run": "jobs:daily",
+    "revision": "v2",
+    "window_minutes": 90,
+    "sources": {
+      "get_metrics": "sql",
+      "get_api_responses": "http",
+      "get_recent_changes": "repo"
+    }
+  },
+  "observed_at": "2026-01-01T10:00:00Z",
+  "records": [
+    {
+      "component": "warehouse/eu-west/orders",
+      "tenant": "privateTenant",
+      "run": "jobs:daily",
+      "revision": "v2",
+      "timestamp": "2026-01-01T10:00:00+01:00",
+      "captured_at": "2026-01-01T09:00:01Z",
+      "tool": "get_metrics",
+      "source_id": "sql",
+      "data": {
+        "lag_ms": 900000
+      }
+    },
+    {
+      "component": "warehouse/eu-west/orders",
+      "tenant": "privateTenant",
+      "run": "jobs:daily",
+      "revision": "v2",
+      "timestamp": "2026-01-01T10:00:00+01:00",
+      "captured_at": "2026-01-01T09:00:01Z",
+      "tool": "get_api_responses",
+      "source_id": "http",
+      "data": {
+        "http.status_code": "503"
+      }
+    },
+    {
+      "component": "warehouse/eu-west/orders",
+      "tenant": "privateTenant",
+      "run": "jobs:daily",
+      "revision": "v2",
+      "timestamp": "2026-01-01T10:00:00+01:00",
+      "captured_at": "2026-01-01T09:00:01Z",
+      "tool": "get_recent_changes",
+      "source_id": "repo",
+      "availability": "denied"
+    }
+  ]
+}

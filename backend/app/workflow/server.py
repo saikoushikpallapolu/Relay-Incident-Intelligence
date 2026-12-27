@@ -24,7 +24,10 @@ from .graph import investigate
 from .model import GeminiAdapter
 from .live import Line, FAULTS, env_key, DEFAULT_MODEL
 from .playbooks import BOOKS
+from .remediation.repository import prune_local_history
 from .remediation.routes import router as remediation_router
+from .ingestion import Snapshot, normalize_incident
+from .replay import ReplayRequest, replay
 from .scenarios import HUBS, SCENARIOS, simulate
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -71,7 +74,9 @@ reserve_model = None
 
 def connect():
     DB.parent.mkdir(parents=True, exist_ok=True)
-    c = sqlite3.connect(DB.with_name(visitor.get()+".sqlite") if visitor.get() else DB, timeout=4)
+    c = sqlite3.connect(
+        DB.with_name(visitor.get() + ".sqlite") if visitor.get() else DB, timeout=4
+    )
     c.execute("CREATE TABLE IF NOT EXISTS history(id TEXT PRIMARY KEY, payload TEXT)")
     return c
 
@@ -103,6 +108,7 @@ def save(r):
         c.execute(
             "DELETE FROM history WHERE rowid NOT IN (SELECT rowid FROM history ORDER BY rowid DESC LIMIT 100)"
         )
+        prune_local_history(c)
     return r
 
 
@@ -153,6 +159,31 @@ async def execute(bundle, use_model, source):
         )
         r = await investigate(bundle.alert, bundle, model=model)
         r["source"] = source
+        if isinstance(bundle, Bundle):
+            r["capabilities"] = {
+                tool: {"state": obs.availability}
+                for tool, obs in bundle.observations.items()
+                if tool in TOOLS
+            }
+        if hasattr(bundle, "inventory"):
+            r["capabilities"] = bundle.inventory
+            r["scope"] = bundle.scope
+        if hasattr(bundle, "baseline"):
+            r["baseline"] = bundle.baseline
+            r["capabilities"] = {
+                k: {"state": "available"}
+                for k in (
+                    "get_metrics",
+                    "get_schema_diff",
+                    "get_dependencies",
+                    "get_recent_errors",
+                    "compare_runs",
+                    "get_quality_checks",
+                )
+            }
+            r["capabilities"]["get_recent_changes"] = {
+                "state": "available" if bundle.release else "missing"
+            }
         return await asyncio.to_thread(save, r)
 
 
@@ -173,12 +204,34 @@ async def inspect(bundle: Bundle, gemini: bool = False):
     return await execute(bundle, gemini, "Snapshot")
 
 
+@app.post("/api/ingest")
+async def ingest(body: Snapshot):
+    try:
+        bundle = await normalize_incident(body.model_dump(), body.mapping)
+    except (ValueError, TypeError, OverflowError) as exc:
+        raise HTTPException(
+            422, "Check source mappings and timezone-aware timestamps"
+        ) from exc
+    return await execute(bundle, False, "Scoped snapshot")
+
+
+@app.post("/api/replay")
+async def replay_fixture(body: ReplayRequest):
+    async with slots:
+        try:
+            return await replay(body)
+        except (ValueError, OverflowError) as exc:
+            raise HTTPException(
+                422, "Check fixture values and time-series lengths"
+            ) from exc
+
+
 @app.post("/api/analytics")
-async def analytics():
+async def analytics(release: bool = False):
     from tempfile import TemporaryDirectory
 
     with TemporaryDirectory() as temp:
-        reader = await asyncio.to_thread(start_batch, Path(temp) / "sales.db")
+        reader = await asyncio.to_thread(start_batch, Path(temp) / "sales.db", release)
         return await execute(reader, False, "Sales analytics")
 
 
@@ -237,7 +290,9 @@ def current_line():
     if not sid:
         return line
     for name, item in list(lines.items()):
-        if time.monotonic() - item.last_seen > 1200 and (not item.loop or item.loop.done()):
+        if time.monotonic() - item.last_seen > 1200 and (
+            not item.loop or item.loop.done()
+        ):
             item.db.close()
             del lines[name]
     if sid not in lines:

@@ -18,12 +18,14 @@ export default {
     if (!path.startsWith('/api/demo')) {
       const personal = /^\/api\/connections(?:\/preview|\/[a-f0-9]{32}(?:\/(?:pause|resume|review))?)?$/.test(path)
       const simulator = /^\/api\/(?:config|line(?:\/inject|\/restore)?|simulate|analytics|investigate|runs(?:\/INC-[A-F0-9]{10}(?:\/review)?)?)$/.test(path)
-      if (!env.GATEWAY || (!personal && !simulator) ||
+      const planning = (req.method === 'GET' && /^\/api\/(?:runs\/(?:INC-[A-F0-9]{10}|[a-f0-9]{20})\/plans|plans\/PLAN-[A-F0-9]{12}(?:\/events(?:\/[0-9]{1,9})?|\/export\/(?:md|json))?)$/.test(path)) ||
+        (req.method === 'POST' && /^\/api\/(?:runs\/(?:INC-[A-F0-9]{10}|[a-f0-9]{20})\/plans|plans\/PLAN-[A-F0-9]{12}\/decisions|ingest|replay)$/.test(path))
+      if (!env.GATEWAY || (!personal && !simulator && !planning) ||
           !['GET','POST','DELETE'].includes(req.method) ||
           (req.method !== 'GET' && req.headers.get('origin') !== url.origin)) return new Response('{}',{status:403})
       if (!session) return Response.json({detail:'Reload Relay to start a session.'},{status:401})
       const headers = {'X-Relay-Gateway':env.GATEWAY,'X-Relay-Visitor':session,'Content-Type':'application/json'}
-      if (personal) headers.Authorization = req.headers.get('Authorization') || ''
+      if (personal || (planning && req.headers.has("Authorization"))) headers.Authorization = req.headers.get('Authorization') || ''
       const size = Number(req.headers.get('content-length'))
       if (req.method==='POST' && (!size || size > (personal ? 4096 : 256000) ||
           !req.headers.get('content-type')?.startsWith('application/json'))) return new Response('{}',{status:413})
@@ -31,6 +33,16 @@ export default {
         const upstream = await fetch('https://relay-shaastra-api.onrender.com'+path,{
           method:req.method,headers,redirect:'manual',body:req.method==='POST'?await req.arrayBuffer():undefined
         })
+        const download = path.match(/^\/api\/plans\/(PLAN-[A-F0-9]{12})\/export\/(md|json)$/)
+        if (planning && download && upstream.ok) {
+          const kind = download[2] === 'md' ? 'text/markdown' : 'application/json'
+          if (upstream.headers.get('content-type')?.split(';')[0] === kind)
+            return new Response(upstream.body,{headers:{
+              'Content-Type':kind+'; charset=utf-8','Cache-Control':'private,no-store',
+              'X-Content-Type-Options':'nosniff','Content-Disposition':'attachment; filename="'+download[1]+'.'+download[2]+'"'
+            }})
+          return new Response('{}',{status:502})
+        }
         if (upstream.headers.get('content-type')?.includes('application/json'))
           return new Response(upstream.body,{status:upstream.status,headers:{
             'Content-Type':'application/json','Cache-Control':'private,no-store','X-Content-Type-Options':'nosniff'

@@ -706,6 +706,7 @@ class Investigation:
             )
             if match:
                 row.update(
+                    evidence_ids=[match["evidence_id"]] if match["evidence_id"] else [],
                     evidence_id=match["evidence_id"], normalized_status=match["status"]
                 )
         return dict(

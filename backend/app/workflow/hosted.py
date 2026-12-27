@@ -1,4 +1,5 @@
 """Single-process Render entry point behind the Relay Pages gateway."""
+
 import asyncio
 import json
 import os
@@ -14,9 +15,13 @@ from fastapi.responses import JSONResponse
 settings = Path(os.getenv("RELAY_SECRET_FILE", "/etc/secrets/relay.json"))
 os.environ.update(json.loads(settings.read_text()))
 ca = str(Path("hosting/supabase.crt").resolve())
-os.environ.update(RELAY_CA_FILE=ca, RELAY_GUESTS="1", RELAY_HISTORY="/tmp/relay-private/runs.db")
-os.environ["RELAY_STATE_DSN"] = os.environ["RELAY_STATE_DSN"].replace("sslrootcert=system", "sslrootcert=" + ca)
-from . import connected, server  # noqa: E402
+os.environ.update(
+    RELAY_CA_FILE=ca, RELAY_GUESTS="1", RELAY_HISTORY="/tmp/relay-private/runs.db"
+)
+os.environ["RELAY_STATE_DSN"] = os.environ["RELAY_STATE_DSN"].replace(
+    "sslrootcert=system", "sslrootcert=" + ca
+)
+from . import connected, server, gateway as planning_gateway  # noqa: E402
 
 
 def reserve():
@@ -33,15 +38,30 @@ async def budget():
     except Exception:
         ok = False
     if not ok:
-        raise HTTPException(429, "Gemini budget unavailable or used up (20/day). Select Local and retry.")
+        raise HTTPException(
+            429,
+            "Gemini budget unavailable or used up (20/day). Select Local and retry.",
+        )
 
 
 server.reserve_model = budget
 
 
+def purge():
+    with connected.state() as db:
+        db.execute("SELECT relay_private.purge_demo_plans()")
+
+
 async def poll():
+    next_purge = 0
     while True:
         try:
+            if time.monotonic() >= next_purge:
+                next_purge = time.monotonic() + 3600
+                try:
+                    await asyncio.to_thread(purge)
+                except Exception:
+                    print("Plan retention unavailable", flush=True)
             if await asyncio.to_thread(connected.tick):
                 continue
             for file in server.DB.parent.glob("*.sqlite"):
@@ -70,24 +90,33 @@ async def gateway(request: Request, call_next):
         return JSONResponse({"ok": True})
     sid = request.headers.get("x-relay-visitor", "")
     if not re.fullmatch("[a-f0-9]{32}", sid) or not secrets.compare_digest(
-        request.headers.get("x-relay-gateway", "").encode(), os.environ["GATEWAY"].encode()
+        request.headers.get("x-relay-gateway", "").encode(),
+        os.environ["GATEWAY"].encode(),
     ):
         return JSONResponse({}, 403)
     server.visitor.set(sid)
     request.scope["query_string"] = b""
-    request.scope["headers"] = [(k,v) for k,v in request.scope["headers"]
-                                if k not in (b"host", b"origin", b"x-relay-gateway")] + [(b"host", b"127.0.0.1")]
+    request.scope["headers"] = [
+        (k, v)
+        for k, v in request.scope["headers"]
+        if k not in (b"host", b"origin", b"x-relay-gateway")
+    ] + [(b"host", b"127.0.0.1")]
     try:
         return await call_next(request)
     except Exception:
-        return JSONResponse({"detail":"Service temporarily unavailable"}, 503)
+        return JSONResponse({"detail": "Service temporarily unavailable"}, 503)
 
 
 async def dispatch(scope, receive, send):
     path = scope["path"]
     if path.startswith("/api/connections"):
         target = connected.app
-    elif re.fullmatch(r"/api/(config|line(/inject|/restore)?|simulate|analytics|investigate|runs(/INC-[A-F0-9]{10}(/review)?)?)", path):
+    elif planning_gateway.permitted(path, scope["method"]):
+        target = server.app
+    elif re.fullmatch(
+        r"/api/(config|line(/inject|/restore)?|simulate|analytics|investigate|runs(/INC-[A-F0-9]{10}(/review)?)?)",
+        path,
+    ):
         target = server.app
     else:
         target = JSONResponse({}, 404)

@@ -32,10 +32,14 @@ class Alert(BaseModel):
     threshold_min: int = Field(default=5, ge=1, le=1440)
     component: str = Field(default="tracking-view", pattern=r"^[a-z][a-z0-9-]{0,39}$")
 
+    window_minutes: int = Field(default=30, ge=1, le=1440)
+
     @property
     def window(self):
         return dict(
-            start=(self.observed_at - timedelta(minutes=30)).isoformat(),
+            start=(
+                self.observed_at - timedelta(minutes=self.window_minutes)
+            ).isoformat(),
             end=self.observed_at.isoformat(),
         )
 
@@ -205,7 +209,9 @@ def normalize(a: Alert, tool: str, r: ToolResponse, eid: str) -> Evidence:
         and r.provenance.get("site") == a.site
         and r.source_ref
         and re.fullmatch("[a-z][a-z0-9-]{0,39}", r.component)
-        and a.observed_at - timedelta(minutes=30) <= r.event_time <= a.observed_at
+        and a.observed_at - timedelta(minutes=a.window_minutes)
+        <= r.event_time
+        <= a.observed_at
         and r.event_time <= r.captured_at <= a.observed_at + timedelta(minutes=1)
     ):
         raise ValueError("scope")
