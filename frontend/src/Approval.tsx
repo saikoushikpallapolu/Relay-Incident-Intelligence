@@ -1,4 +1,5 @@
-import {useEffect, useState} from 'react'
+import {useEffect, useRef, useState} from 'react'
+import Compare from './Compare'
 import './approval.css'
 
 type Version = {plan_id:string;version:number;review_state:string;status:string}
@@ -13,13 +14,21 @@ type Safety = {
   ranking_notes: string[]
 }
 type Candidate = {safety?: Safety|null;candidate_id:string;component:string;change:string;prerequisite:string;blockers:string[];evidence_ids:string[];impact:string;risk:string;rollback:string;validation:string;replay:null|{result:string;reason:string;candidate:Record<string,number>|null}}
-type Plan = Version & {package_sha256:string;decisions:{action:string;comment?:string;revision_job_id?:string}[]; package?:{
+type Decision = {decision_id?:string;action:string;comment?:string;revision_job_id?:string}
+type Plan = Version & {package_sha256:string;decisions:Decision[]; package?:{
   summary:string;verified_by_server:boolean;constraints:string[];candidates:Candidate[];selected_candidate_id:string|null;gates:Record<string,string>;sequence:string[];evidence_requests:string[];trace:{node:string;reason:string;result:string;duration_ms:number}[];usage:{mode:string;total_model_calls:number}
 }}
+class ApiError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
 async function api<T>(url:string,body?:unknown):Promise<T>{
   const res=await fetch('/api/'+url,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
   const data=await res.json()
-  if(!res.ok) throw Error(data.detail||'Review unavailable. Refresh the incident.')
+  if(!res.ok) throw new ApiError(res.status, data.detail||'Review unavailable. Refresh the incident.')
   return data
 }
 const label=(s:string)=>s.replaceAll('_',' ')
@@ -33,6 +42,7 @@ export default function Approval({incident,jump}:{incident:string;jump:(id:strin
   const [note,setNote]=useState('')
   const [refresh,setRefresh]=useState(0)
   const [clock,setClock]=useState(Date.now)
+  const inFlight=useRef(false)
   useEffect(()=>{
     const timer=window.setInterval(()=>setClock(Date.now()),1000)
     return ()=>window.clearInterval(timer)
@@ -50,8 +60,15 @@ export default function Approval({incident,jump}:{incident:string;jump:(id:strin
     return ()=>{active=false}
   },[route,refresh])
   async function act(fn:()=>Promise<void>){
+    if(inFlight.current) return
+    inFlight.current=true
     setBusy(true);setError('')
-    try{await fn();setNote('');setConstraint('')}catch(e){setError(e instanceof Error?e.message:'Review unavailable.')}finally{setBusy(false)}
+    try{await fn();setNote('');setConstraint('')}
+    catch(e){
+      if(e instanceof ApiError && e.status===409) setError('This package changed. Refresh to load the latest version.')
+      else setError(e instanceof Error?e.message:'Review unavailable.')
+    }
+    finally{inFlight.current=false;setBusy(false)}
   }
   const retry=()=>{setBusy(true);setError('');setRefresh(v=>v+1)}
   if(!plan?.package)return <section className="card">{busy?'Checking proposal…':error||'Planning is still pending.'} {!busy&&<button className="outline" onClick={retry}>Refresh plan</button>}</section>
@@ -62,6 +79,9 @@ export default function Approval({incident,jump}:{incident:string;jump:(id:strin
   const selected = p.candidates.find(candidate => candidate.candidate_id === p.selected_candidate_id)
   const expired = !!selected?.safety?.valid_until && Date.parse(selected.safety.valid_until) <= clock
   const ready=plan.status==='ready'&&p.verified_by_server&&!expired
+  const hasProposal=plan.status==='ready'&&!!p.selected_candidate_id
+  const heading=plan.status==='closed'?'No change needed':plan.status==='blocked'?'Change withheld':ready?'Recommended change':'More evidence needed'
+  const withheldItems=plan.status==='blocked'?Array.from(new Set(p.candidates.flatMap(c=>c.blockers))):plan.status==='needs_evidence'?p.evidence_requests:[]
   const revise=async()=>{
     await api(route,{parent_plan_id:plan.plan_id})
     retry()
@@ -76,14 +96,27 @@ export default function Approval({incident,jump}:{incident:string;jump:(id:strin
   return <div className="reviewGrid">
     <section className="card">
       <div className="line"><span className="kicker">Remediation · Version {plan.version}</span>
+        {hasProposal&&<span className="proposalBadge">PROPOSED, NOT APPLIED</span>}
         <select aria-label="Package version" disabled={busy} value={plan.plan_id} onChange={e=>{
           const id=e.target.value;void act(async()=>setPlan(await api<Plan>('plans/'+id)))
         }}>{versions.map(v=><option key={v.plan_id} value={v.plan_id}>Version {v.version} · {label(v.status)}</option>)}</select>
       </div>
-      <h2>{ready?'Recommended change':plan.status==='closed'?'No change needed':plan.status==='blocked'?'Change withheld':'More evidence needed'}</h2>
+      <h2>{heading}</h2>
       <p>{p.summary}</p>
       {p.constraints.length>0&&<p><b>Reviewer constraints</b> · {p.constraints.map(label).join(', ')}</p>}
       {[...p.sequence,...p.evidence_requests].map(x=><p key={x}>{x}</p>)}
+      {selected&&<section className="selectedRecovery" aria-label="Selected candidate summary">
+        <h3>Validation, rollback, risk and impact · {label(selected.candidate_id)}</h3>
+        <p><b>Validation (success criteria)</b> · {selected.validation}</p>
+        <p><b>Rollback</b> · {selected.rollback}</p>
+        <p><b>Risk</b> · {selected.risk}</p>
+        <p><b>Impact</b> · {selected.impact}</p>
+      </section>}
+      {(plan.status==='blocked'||plan.status==='needs_evidence')&&<section className="withheldPanel" aria-label="Why this is withheld / What would unblock this">
+        <h3>Why this is withheld / What would unblock this</h3>
+        {withheldItems.length>0?<ul>{withheldItems.map(item=><li key={item}>{item}</li>)}</ul>:<p>No additional details recorded.</p>}
+      </section>}
+      <Compare candidates={p.candidates} selectedId={p.selected_candidate_id} />
       {p.candidates.map(c=><article key={c.candidate_id} className={p.selected_candidate_id===c.candidate_id?'picked':''}>
         <strong>{c.component} · {label(c.candidate_id)}</strong>
         <p>{c.change}</p>
@@ -94,7 +127,7 @@ export default function Approval({incident,jump}:{incident:string;jump:(id:strin
         {c.blockers.filter(blocker =>
           blocker !== c.replay?.reason &&
           !Object.values(c.safety?.checks ?? {}).some(check => blocker.startsWith(check.code+' · '))
-        ).map(blocker=><p key={blocker} className="hold">{blocker}</p>)}
+        ).map((blocker,i)=><p key={`${blocker}-${i}`} className="hold">{blocker}</p>)}
         <details open={c===p.candidates[0]}><summary>Risk, impact and recovery</summary>
           {c.safety&&<>
             <h4>Change safety · {label(c.safety.verdict)}</h4>
@@ -119,9 +152,10 @@ export default function Approval({incident,jump}:{incident:string;jump:(id:strin
       <span className="kicker">Human approval</span>
       <h2>{!latest?'Earlier version':pending?ready?'Awaiting decision':'Approval locked':plan.status==='closed'?'Closed':label(plan.review_state)}</h2>
       <p>Decisions are recorded in Relay. No change is applied.</p>
+      {plan.review_state==='approved'&&<p className="approvedNote">Approved for operator review. No changes applied.</p>}
       {expired&&<p className="hold">Review evidence expired. Refresh the incident before approving.</p>}
       {Object.entries(p.gates).map(([gate,value])=><div className="line" key={gate}><span>{label(gate)}</span><b>{value}</b></div>)}
-      {plan.decisions.map(d=><p key={d.action}><strong>{label(d.action)}</strong> {d.comment}</p>)}
+      {plan.decisions.map((d,i)=><p key={d.decision_id??`${d.action}-${i}`}><strong>{label(d.action)}</strong> {d.comment}</p>)}
       {pending&&<>
         <label>Review note<textarea maxLength={1000} value={note} onChange={e=>setNote(e.target.value)} placeholder="Optional · omit sensitive details"/></label>
         <label>Constraint for revision<select value={constraint} onChange={e=>setConstraint(e.target.value)}>
