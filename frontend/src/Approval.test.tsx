@@ -48,10 +48,10 @@ function makePlan(overrides: {
       summary: overrides.summary ?? 'Restore quota with pacing at 30/s.',
       verified_by_server: verified,
       constraints: [],
-      selected_candidate_id: 'quota-paced',
+      selected_candidate_id: 'quota-paced' as string | null,
       gates: { evidence: verified ? 'pass' : 'fail' },
-      sequence: [],
-      evidence_requests: [],
+      sequence: [] as string[],
+      evidence_requests: [] as string[],
       trace: [{ node: 'verify', reason: 'All checks passed', result: 'ok', duration_ms: 4 }],
       usage: { mode: 'offline', total_model_calls: 0 },
       candidates: [
@@ -66,7 +66,11 @@ function makePlan(overrides: {
           risk: 'Low residual headroom risk.',
           rollback: 'Restore previous limiter.',
           validation: 'Check 429 rate and backlog.',
-          replay: { result: 'passed', reason: 'Drains in 150s', candidate: { final_backlog: 0 } },
+          replay: {
+            result: 'passed',
+            reason: 'Drains in 150s',
+            candidate: { final_backlog: 0 } as Record<string, number> | null,
+          } as { result: string; reason: string; candidate: Record<string, number> | null } | null,
           safety: {
             verdict: verified ? 'eligible' : 'blocked',
             valid_until: validUntil,
