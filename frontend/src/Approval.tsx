@@ -2,7 +2,17 @@ import {useEffect, useState} from 'react'
 import './approval.css'
 
 type Version = {plan_id:string;version:number;review_state:string;status:string}
-type Candidate = {candidate_id:string;component:string;change:string;prerequisite:string;blockers:string[];evidence_ids:string[];impact:string;risk:string;rollback:string;validation:string;replay:null|{result:string;reason:string;candidate:Record<string,number>|null}}
+type SafetyCheck = { verdict: string; code: string; explanation: string; evidence_ids: string[] }
+type Safety = {
+  verdict: string
+  valid_until: string | null
+  checks: Record<string, SafetyCheck>
+  hazards: Record<string, {severity: string; likelihood: string; band: string; explanation: string}>
+  impact: {observed_nodes: string[]; potential: {node_id: string; path: string[]; evidence_ids: string[]}[]; leads: unknown[]}
+  challenge: {result: string; window: string; fixture: string} | null
+  ranking_notes: string[]
+}
+type Candidate = {safety?: Safety|null;candidate_id:string;component:string;change:string;prerequisite:string;blockers:string[];evidence_ids:string[];impact:string;risk:string;rollback:string;validation:string;replay:null|{result:string;reason:string;candidate:Record<string,number>|null}}
 type Plan = Version & {package_sha256:string;decisions:{action:string;comment?:string;revision_job_id?:string}[]; package?:{
   summary:string;verified_by_server:boolean;constraints:string[];candidates:Candidate[];selected_candidate_id:string|null;gates:Record<string,string>;sequence:string[];evidence_requests:string[];trace:{node:string;reason:string;result:string;duration_ms:number}[];usage:{mode:string;total_model_calls:number}
 }}
@@ -22,6 +32,11 @@ export default function Approval({incident,jump}:{incident:string;jump:(id:strin
   const [constraint,setConstraint]=useState('')
   const [note,setNote]=useState('')
   const [refresh,setRefresh]=useState(0)
+  const [clock,setClock]=useState(Date.now)
+  useEffect(()=>{
+    const timer=window.setInterval(()=>setClock(Date.now()),1000)
+    return ()=>window.clearInterval(timer)
+  },[])
   useEffect(()=>{
     let active=true
     async function load(){
@@ -44,7 +59,9 @@ export default function Approval({incident,jump}:{incident:string;jump:(id:strin
   const path='plans/'+plan.plan_id
   const latest=versions.at(-1)?.plan_id===plan.plan_id
   const pending=latest&&plan.review_state==='pending_review'&&plan.status!=='closed'
-  const ready=plan.status==='ready'&&p.verified_by_server
+  const selected = p.candidates.find(candidate => candidate.candidate_id === p.selected_candidate_id)
+  const expired = !!selected?.safety?.valid_until && Date.parse(selected.safety.valid_until) <= clock
+  const ready=plan.status==='ready'&&p.verified_by_server&&!expired
   const revise=async()=>{
     await api(route,{parent_plan_id:plan.plan_id})
     retry()
@@ -72,8 +89,24 @@ export default function Approval({incident,jump}:{incident:string;jump:(id:strin
         <p>{c.change}</p>
         <div className="actions">{c.evidence_ids.map(id=><button key={id} className="outline" onClick={()=>jump(id)}>{id}</button>)}</div>
         <p><b>Isolated replay</b> · {c.replay?c.replay.result+' — '+c.replay.reason:'Unavailable'}</p>
-        {c.blockers.map(b=><p key={b} className="hold">{b}</p>)}
+        {c.safety?.checks.safety?.code==='INSUFFICIENT_WORKER_HEADROOM'&&
+          <p className="hold"><b>Blocked by worker capacity.</b> {c.safety.checks.safety.explanation}</p>}
+        {c.blockers.filter(blocker =>
+          blocker !== c.replay?.reason &&
+          !Object.values(c.safety?.checks ?? {}).some(check => blocker.startsWith(check.code+' · '))
+        ).map(blocker=><p key={blocker} className="hold">{blocker}</p>)}
         <details open={c===p.candidates[0]}><summary>Risk, impact and recovery</summary>
+          {c.safety&&<>
+            <h4>Change safety · {label(c.safety.verdict)}</h4>
+            {c.safety.valid_until&&<p>Review evidence expires {new Date(c.safety.valid_until).toLocaleString()}</p>}
+            {Object.entries(c.safety.checks).map(([gate,check])=><p key={gate}><b>{label(gate)} · {check.code==='SKIPPED_AFTER_REPLAY_FAILURE'?'Not run':label(check.verdict)}</b><br/>{check.explanation} ({check.code})</p>)}
+            <p><b>Observed affected nodes</b> · {c.safety.impact.observed_nodes.join(', ')||'No measured impact'}</p>
+            {c.safety.impact.potential.map(node=><p key={node.node_id}><b>Potential exposure</b> · {node.path.join(' → ')}{node.evidence_ids.map(id=><button key={id} className="outline" onClick={()=>jump(id)}>{id}</button>)}</p>)}
+            {c.safety.impact.leads.length>0&&<p>{c.safety.impact.leads.length} unverified dependency leads</p>}
+            {Object.entries(c.safety.hazards).map(([name,hazard])=><p key={name}><b>{label(name)} · {label(hazard.band)} risk</b> · {label(hazard.severity)} severity, {label(hazard.likelihood)} likelihood. {hazard.explanation}</p>)}
+            <p><b>Alternate load</b> · {c.safety.challenge ? c.safety.challenge.result+' · '+c.safety.challenge.fixture+' · '+c.safety.challenge.window : 'Unavailable'}</p>
+            {c.safety.ranking_notes.map(note=><p key={note}>{note}</p>)}
+          </>}
           {(['prerequisite','risk','impact','validation','rollback'] as const).map(k=><p key={k}><b>{k[0].toUpperCase()+k.slice(1)}</b> · {c[k]}</p>)}
         </details>
       </article>)}
@@ -86,6 +119,7 @@ export default function Approval({incident,jump}:{incident:string;jump:(id:strin
       <span className="kicker">Human approval</span>
       <h2>{!latest?'Earlier version':pending?ready?'Awaiting decision':'Approval locked':plan.status==='closed'?'Closed':label(plan.review_state)}</h2>
       <p>Decisions are recorded in Relay. No change is applied.</p>
+      {expired&&<p className="hold">Review evidence expired. Refresh the incident before approving.</p>}
       {Object.entries(p.gates).map(([gate,value])=><div className="line" key={gate}><span>{label(gate)}</span><b>{value}</b></div>)}
       {plan.decisions.map(d=><p key={d.action}><strong>{label(d.action)}</strong> {d.comment}</p>)}
       {pending&&<>

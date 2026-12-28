@@ -96,7 +96,7 @@ def queue_metrics(load, deadline):
     )
 
 
-def schema_metrics(transform, deadline):
+def schema_metrics(transform, deadline, rows=500):
     # Identical seeded rows for both runs. Restore the original contract, never equate net and gross.
     with closing(sqlite3.connect(":memory:")) as db:
         db.set_progress_handler(lambda: int(time.monotonic() >= deadline), 100)
@@ -104,13 +104,13 @@ def schema_metrics(transform, deadline):
             "CREATE TABLE orders(order_id INTEGER PRIMARY KEY,gross_cents INTEGER)"
         )
         db.executemany(
-            "INSERT INTO orders VALUES(?,?)", ((i, i * 125) for i in range(500))
+            "INSERT INTO orders VALUES(?,?)", ((i, i * 125) for i in range(rows))
         )
         db.execute("ALTER TABLE orders RENAME COLUMN gross_cents TO net_cents")
         if transform != "leave_broken":
             db.execute("ALTER TABLE orders RENAME COLUMN net_cents TO gross_cents")
         if transform == "drop_rows":
-            db.execute("DELETE FROM orders WHERE order_id=499")
+            db.execute("DELETE FROM orders WHERE order_id=?", (rows - 1,))
         columns = dict((r[1], r[2]) for r in db.execute("PRAGMA table_info(orders)"))
         count, duplicates = db.execute(
             "SELECT count(*),count(*)-count(distinct order_id) FROM orders"
@@ -145,7 +145,9 @@ def compare(request):
             ).encode()
         ).hexdigest(),
         input_hash=hashlib.sha256(
-            json.dumps(request.model_dump(), sort_keys=True).encode()
+            json.dumps(
+                request.model_dump(exclude={"timeout_ms"}), sort_keys=True
+            ).encode()
         ).hexdigest(),
         window="one batch",
         limitations=["Synthetic fixture only. No live infrastructure changes."],
@@ -177,22 +179,24 @@ def compare(request):
                 <= result.baseline["failed_attempts"],
             )
         elif (
-            request.fixture == "sales-v1"
+            request.fixture in ("sales-v1", "sales-high-load-v1")
             and request.transform
             and not changes
             and request.load is None
         ):
+            rows = 500 if request.fixture == "sales-v1" else 625
             result.limitations.append(
-                "500 known orders. Restoring a renamed column assumes unchanged values."
+                f"{rows} known orders. Restoring a renamed column assumes unchanged values."
             )
-            result.baseline = schema_metrics("leave_broken", deadline)
-            c = result.candidate = schema_metrics(request.transform, deadline)
+            sample = () if rows == 500 else (rows,)
+            result.baseline = schema_metrics("leave_broken", deadline, *sample)
+            c = result.candidate = schema_metrics(request.transform, deadline, *sample)
             result.invariants = dict(
                 reproduced=result.baseline["error"] == "missing gross_cents",
                 contract=c["columns"]
                 == {"order_id": "INTEGER", "gross_cents": "INTEGER"},
-                totals=c["total_cents"] == sum(i * 125 for i in range(500)),
-                integrity=c["rows"] == 500 and not c["duplicates"],
+                totals=c["total_cents"] == sum(i * 125 for i in range(rows)),
+                integrity=c["rows"] == rows and not c["duplicates"],
                 published=bool(c["output_at_utc"]),
             )
         else:

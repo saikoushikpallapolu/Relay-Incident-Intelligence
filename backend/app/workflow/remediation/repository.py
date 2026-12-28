@@ -380,6 +380,15 @@ def record_decision(
             if expected_sha256 != pkg["package_sha256"]:
                 raise ConflictError("Package digest does not match the stored version.")
 
+            if action == "approve" and current_digest is not None:
+                from .safety import approval_current
+
+                body = json.loads(pkg["package_json"])
+                if not approval_current(body, pkg["created_at"]):
+                    raise ConflictError(
+                        "Safety assessment expired or changed. Generate a revised package."
+                    )
+
             if action == "approve" or isinstance(conn, Session):
                 if action == "approve" and pkg["status"] != "ready":
                     raise ConflictError(

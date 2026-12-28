@@ -1,5 +1,147 @@
 {
   "$defs": {
+    "Assessment": {
+      "properties": {
+        "policy": {
+          "default": "level2-safety-v1",
+          "title": "Policy",
+          "type": "string"
+        },
+        "verdict": {
+          "enum": [
+            "eligible",
+            "blocked",
+            "conditional_review"
+          ],
+          "title": "Verdict",
+          "type": "string"
+        },
+        "checks": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Check"
+          },
+          "title": "Checks",
+          "type": "object"
+        },
+        "impact": {
+          "$ref": "#/$defs/Impact"
+        },
+        "hazards": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Hazard"
+          },
+          "title": "Hazards",
+          "type": "object"
+        },
+        "challenge": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Challenge"
+        },
+        "rollback": {
+          "additionalProperties": true,
+          "title": "Rollback",
+          "type": "object"
+        },
+        "validation": {
+          "additionalProperties": true,
+          "title": "Validation",
+          "type": "object"
+        },
+        "diagnostics": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": "Diagnostics",
+          "type": "object"
+        },
+        "objections": {
+          "items": {
+            "$ref": "#/$defs/Check"
+          },
+          "title": "Objections",
+          "type": "array"
+        },
+        "ranking_notes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Ranking Notes",
+          "type": "array"
+        },
+        "valid_until": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Valid Until"
+        }
+      },
+      "required": [
+        "verdict",
+        "checks",
+        "impact",
+        "hazards",
+        "diagnostics",
+        "objections"
+      ],
+      "title": "Assessment",
+      "type": "object"
+    },
+    "Check": {
+      "properties": {
+        "verdict": {
+          "enum": [
+            "pass",
+            "fail",
+            "unknown",
+            "not_applicable"
+          ],
+          "title": "Verdict",
+          "type": "string"
+        },
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "explanation": {
+          "title": "Explanation",
+          "type": "string"
+        },
+        "evidence_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Evidence Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "verdict",
+        "code",
+        "explanation",
+        "evidence_ids"
+      ],
+      "title": "Check",
+      "type": "object"
+    },
     "Edit": {
       "additionalProperties": false,
       "properties": {
@@ -50,6 +192,140 @@
         "rationale"
       ],
       "title": "Edit",
+      "type": "object"
+    },
+    "Exposure": {
+      "properties": {
+        "node_id": {
+          "title": "Node Id",
+          "type": "string"
+        },
+        "path": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Path",
+          "type": "array"
+        },
+        "evidence_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Evidence Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "node_id",
+        "path",
+        "evidence_ids"
+      ],
+      "title": "Exposure",
+      "type": "object"
+    },
+    "Hazard": {
+      "properties": {
+        "severity": {
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "unknown"
+          ],
+          "title": "Severity",
+          "type": "string"
+        },
+        "likelihood": {
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "unknown"
+          ],
+          "title": "Likelihood",
+          "type": "string"
+        },
+        "band": {
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "unknown"
+          ],
+          "title": "Band",
+          "type": "string"
+        },
+        "explanation": {
+          "title": "Explanation",
+          "type": "string"
+        }
+      },
+      "required": [
+        "severity",
+        "likelihood",
+        "band",
+        "explanation"
+      ],
+      "title": "Hazard",
+      "type": "object"
+    },
+    "Impact": {
+      "properties": {
+        "observed_nodes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Observed Nodes",
+          "type": "array"
+        },
+        "potential": {
+          "items": {
+            "$ref": "#/$defs/Exposure"
+          },
+          "title": "Potential",
+          "type": "array"
+        },
+        "leads": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Leads",
+          "type": "array"
+        },
+        "measurements": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Measurements",
+          "type": "array"
+        },
+        "edge_provenance": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Edge Provenance",
+          "type": "array"
+        },
+        "unavailable": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Unavailable",
+          "type": "array"
+        }
+      },
+      "required": [
+        "observed_nodes",
+        "potential",
+        "leads",
+        "measurements",
+        "edge_provenance",
+        "unavailable"
+      ],
+      "title": "Impact",
       "type": "object"
     },
     "Option": {
@@ -195,6 +471,17 @@
           "default": false,
           "title": "Verified",
           "type": "boolean"
+        },
+        "safety": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Assessment"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -544,6 +831,24 @@
       "default": 0,
       "title": "Remediation Writes",
       "type": "integer"
+    },
+    "safety_audit": {
+      "additionalProperties": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "title": "Safety Audit",
+      "type": "object"
+    },
+    "prior_objections": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Prior Objections",
+      "type": "array"
     }
   },
   "required": [

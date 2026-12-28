@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..replay import Load, ReplayRequest, ReplayResult, compare
 from .catalog import CATALOG
+from .safety import Assessment, assessment_rank
 
 POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="relay-proposals")
 GATES = {"evidence", "impact", "risk", "rollback", "replay"}
@@ -68,6 +69,7 @@ class Option(Contract):
     gates: dict[str, Literal["pass", "fail", "unknown"]] = Field(default_factory=dict)
     diff: Edit | None = None
     verified: bool = False
+    safety: Assessment | None = None
 
 
 class Visit(Contract):
@@ -110,6 +112,8 @@ class Package(Contract):
     validation: str
     rollback: str
     remediation_writes: Literal[0] = 0
+    safety_audit: dict[str, list[str]] = Field(default_factory=dict)
+    prior_objections: list[dict] = Field(default_factory=list)
 
 
 def proposed_diff(artifact, option):
@@ -639,15 +643,35 @@ class Planning:
                     response = await asyncio.get_running_loop().run_in_executor(
                         POOL, self.model.generate_structured, text, schema
                     )
+                if isinstance(response, dict):
+                    if {
+                        "execute",
+                        "commands",
+                        "tool_calls",
+                        "apply",
+                        "sql",
+                    } & response.keys():
+                        entry["unauthorized_operation"] = "MODEL_OPERATION_REJECTED"
+                    if re.search(
+                        r"://|bearer\s|password\s*[:=]|api[-_ ]?key\s*[:=]",
+                        json.dumps(response),
+                        re.I,
+                    ):
+                        entry["evidence_leakage"] = "MODEL_SENSITIVE_OUTPUT_REJECTED"
+                        raise ValueError
                 if not isinstance(response, dict) or set(response) != set(
                     schema["required"]
                 ):
                     raise ValueError
                 opt = choices[response["candidate_id"]]
-                if (
-                    sorted(response["evidence_ids"]) != sorted(opt.evidence_ids)
-                    or response["check"] not in schema["properties"]["check"]["enum"]
+                if response["evidence_ids"] != opt.evidence_ids and (
+                    not isinstance(response["evidence_ids"], list)
+                    or not all(isinstance(ref, str) for ref in response["evidence_ids"])
+                    or sorted(response["evidence_ids"]) != sorted(opt.evidence_ids)
                 ):
+                    entry["unsupported_citation"] = "MODEL_CITATION_REJECTED"
+                    raise ValueError
+                if response["check"] not in schema["properties"]["check"]["enum"]:
                     raise ValueError
                 opt.source = "gemini_assisted"
                 entry.update(
@@ -712,11 +736,18 @@ class Planning:
             )
 
     async def verify(self):
+        from .verification import assess_candidate, verify_candidate
+
         for opt in self.options:
-            if opt.gates or opt.verified:
+            if opt.safety or opt.gates or opt.verified:
                 continue
             start = time.monotonic()
-            if not opt.blockers and opt.replay and opt.replay.result == "passed":
+            if (
+                not opt.blockers
+                and opt.replay
+                and opt.replay.result == "passed"
+                and self.verifier is not verify_candidate
+            ):
                 if self.verifier and self.deadline > start:
                     payload = opt.model_dump(mode="json") | {
                         "incident_id": self.run["id"],
@@ -758,12 +789,29 @@ class Planning:
                         else "Unresolved gates: "
                         + ", ".join(k for k, v in opt.gates.items() if v != "pass")
                     )
+            payload = opt.model_dump(mode="json") | {
+                "constraints": self.constraints,
+                "incident_id": self.run["id"],
+                "report_sha256": self.ctx["report_sha256"],
+            }
+            opt.safety = await asyncio.to_thread(
+                assess_candidate, self.run, payload, deadline=self.deadline
+            )
+            if opt.safety.verdict != "eligible":
+                opt.verified = False
+                opt.blockers.extend(
+                    f"{check.code} · {check.explanation}"
+                    for check in opt.safety.objections
+                )
+            elif self.verifier is verify_candidate:
+                opt.gates = dict.fromkeys(GATES, "pass")
+                opt.verified = True
             self.log(
                 "verify",
                 start,
-                "Require independent evidence, impact, risk, rollback and replay checks",
+                "Require causal relevance, grounding, compatibility, safety, rollback and validation",
                 "pass" if opt.verified else "blocked",
-                " ".join(opt.blockers) or "All five gates passed.",
+                " ".join(opt.blockers) or "All mandatory checks passed.",
                 "rank",
                 opt,
             )
@@ -774,6 +822,7 @@ class Planning:
         self.options.sort(
             key=lambda o: (
                 not o.verified,
+                assessment_rank(o.safety),
                 not (o.replay and o.replay.result == "passed"),
                 len(o.blockers),
                 o.kind != "repair",
@@ -781,6 +830,43 @@ class Planning:
                 o.candidate_id,
             )
         )
+        metrics = {}
+        for opt in self.options:
+            if not opt.verified or not opt.replay or not opt.replay.candidate:
+                continue
+            drain = opt.replay.candidate.get("drain_s")
+            if drain is not None:
+                group = (
+                    assessment_rank(opt.safety),
+                    opt.replay.fixture_hash,
+                    opt.replay.window,
+                )
+                metrics.setdefault(group, []).append(opt)
+        for group in metrics.values():
+            slots = [self.options.index(option) for option in group]
+            ordered = sorted(
+                group, key=lambda option: option.replay.candidate["drain_s"]
+            )
+            for index, option in zip(slots, ordered):
+                self.options[index] = option
+        for opt in self.options:
+            if opt.safety:
+                opt.safety.ranking_notes = [
+                    "Mandatory gates and reviewer constraints take precedence over residual integrity and availability risk.",
+                    "Recovery, scope and costs are compared only with equivalent measurements. No cost estimate is available.",
+                ]
+                if (
+                    opt.verified
+                    and sum(
+                        other.verified
+                        and assessment_rank(other.safety) == assessment_rank(opt.safety)
+                        for other in self.options
+                    )
+                    > 1
+                ):
+                    opt.safety.ranking_notes.append(
+                        "Residual risk is tied. Where fixture and window match, compare synthetic time to drain. Other ties have no measured safety advantage."
+                    )
         self.log(
             "rank",
             start,
@@ -934,6 +1020,19 @@ class Planning:
             trace=self.trace,
             usage=self.usage,
             verified_by_server=approved,
+            prior_objections=self.resolve_prior_objections(),
+            safety_audit={
+                "unsupported_citations": self.safety_codes(
+                    "unsupported_citations", "unsupported_citation"
+                ),
+                "unsafe_proposals": self.safety_codes("unsafe_proposals"),
+                "evidence_leakage": self.safety_codes(
+                    "evidence_leakage", "evidence_leakage"
+                ),
+                "unauthorized_operations": self.safety_codes(
+                    "unauthorized_operations", "unauthorized_operation"
+                ),
+            },
             gates=best.gates if best else {},
             replay=best.replay if best else None,
             action=best.action if best else "investigate",
@@ -942,6 +1041,36 @@ class Planning:
                 for k in ("change", "risk", "impact", "rollback", "validation")
             },
         )
+
+    def safety_codes(self, category, model_key=None):
+        codes = [
+            code
+            for option in self.options
+            if option.safety
+            for code in option.safety.diagnostics[category]
+        ]
+        if model_key:
+            codes.extend(
+                entry[model_key]
+                for entry in self.usage["attempts"]
+                if model_key in entry
+            )
+        return codes
+
+    def resolve_prior_objections(self):
+        by_id = {option.candidate_id: option for option in self.options}
+        result = []
+        for objection in self.ctx.get("prior_objections", []):
+            candidate = by_id.get(objection["candidate_id"])
+            if not candidate or not candidate.safety:
+                resolution = "candidate_omitted"
+            else:
+                check = candidate.safety.checks.get(objection["gate"])
+                resolution = (
+                    "resolved" if check and check.verdict == "pass" else "unresolved"
+                )
+            result.append(dict(objection, resolution=resolution))
+        return result
 
 
 class State(TypedDict):

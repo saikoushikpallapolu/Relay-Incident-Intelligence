@@ -1,11 +1,15 @@
 """Independent checks for the two bounded, replayable action families."""
 
 import math
-from .planning import GATES, PROOF, scoped_evidence
+import time
+from datetime import UTC, datetime
+
 from ..replay import compare
+from .planning import GATES, PROOF, scoped_evidence
+from .safety import Assessment, Check, evidence_deadline, exposure, risk
 
 
-def verify_candidate(run, proposal):
+def _verify_replay(run, proposal, challenge_result, deadline=math.inf):
     verdict = dict.fromkeys(GATES, "unknown")
     cause = proposal.get("cause")
     proofs = [p for p in run.get("proofs", []) if p["report"].get("root_cause")]
@@ -136,14 +140,29 @@ def verify_candidate(run, proposal):
             transform="restore_contract",
         )
     verdict["evidence"] = "pass"
-    regenerated = compare(req).model_dump()
+
+    def bounded(request):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError
+        timeout = (
+            min(1000, max(1, int(remaining * 1000)))
+            if math.isfinite(remaining)
+            else 1000
+        )
+        return compare(dict(request, timeout_ms=timeout))
+
+    regenerated = bounded(req).model_dump()
 
     def stable(metrics):
         return {k: v for k, v in metrics.items() if k != "output_at_utc"}
 
     if (
         regenerated["result"] != "passed"
-        or regenerated["fixture_hash"] != replay["fixture_hash"]
+        or any(
+            regenerated[field] != replay.get(field)
+            for field in ("fixture", "fixture_hash", "input_hash", "seed", "window")
+        )
         or regenerated["invariants"] != replay["invariants"]
         or any(
             stable(regenerated[k]) != stable(replay[k])
@@ -152,5 +171,283 @@ def verify_candidate(run, proposal):
     ):
         verdict["replay"] = "fail"
         return verdict
-    verdict.update(replay="pass", risk="pass", rollback="pass")
+    if cause == "quota":
+        # Test a brief loss of one unit/s of worker capacity over the same replay window.
+        stress = dict(
+            req,
+            load=dict(
+                req["load"], worker_capacity=[max(0, cap - 1)] * 60 + [cap] * 240
+            ),
+        )
+    else:
+        stress = dict(req, fixture="sales-high-load-v1")
+    challenge = bounded(stress).model_dump(mode="json")
+    challenge_result.update(challenge)
+    verdict.update(
+        replay="pass",
+        risk="pass"
+        if challenge["result"] == "passed"
+        else "fail"
+        if challenge["result"] == "failed"
+        else "unknown",
+        rollback="pass",
+    )
     return verdict
+
+
+def verify_candidate(run, proposal):
+    """Compatibility adapter for existing verifier clients."""
+    return _verify_replay(run, proposal, {})
+
+
+def assess_candidate(run, proposal, *, now=None, deadline=math.inf):
+    valid_until = evidence_deadline(run)
+    fresh = bool(valid_until and (now or datetime.now(UTC)) < valid_until)
+    evidence = scoped_evidence(run)
+    refs = proposal.get("evidence_ids", [])
+    impact = exposure(run, proposal.get("component"), evidence)
+    challenge = {}
+    checks = {}
+
+    def check(name, verdict, code, reason):
+        checks[name] = Check(
+            verdict=verdict,
+            code=code,
+            explanation=reason,
+            evidence_ids=[ref for ref in refs if ref in evidence],
+        )
+
+    supported = [
+        proof
+        for proof in run.get("proofs", [])
+        if proof["key"] == proposal.get("cause")
+        and proof["report"].get("root_cause")
+        and all(proof["report"]["proof_gates"].get(gate) == "PASS" for gate in PROOF)
+    ]
+    paths = {tuple(item.path) for item in impact.potential}
+    # A verified diagnostic path can differ from the shortest traversal path.
+    edges = {
+        (edge["source"], edge["target"])
+        for edge in impact.edge_provenance
+        if edge["verified"]
+    }
+
+    def causal(proof):
+        path = tuple(proof["report"]["dependency_path"])
+        return (
+            len(path) > 1
+            and path[0] == proposal["component"]
+            and (path in paths or all(pair in edges for pair in zip(path, path[1:])))
+        )
+
+    relevant = run.get("triage") != "false_alarm" and any(map(causal, supported))
+    check(
+        "causal_relevance",
+        "pass" if relevant else "unknown",
+        "CAUSAL_PATH_VERIFIED" if relevant else "CAUSAL_PATH_UNVERIFIED",
+        "Check the candidate component against the supported diagnosis and verified dependency edges.",
+    )
+    grounded = (
+        bool(refs)
+        and len(set(refs)) == len(refs)
+        and all(ref in evidence for ref in refs)
+    )
+    legacy = dict.fromkeys(GATES, "unknown")
+    replay = proposal.get("replay") or {}
+    if relevant and grounded and replay.get("result") == "passed":
+        try:
+            legacy = _verify_replay(run, proposal, challenge, deadline)
+        except (KeyError, TypeError, ValueError, OverflowError, TimeoutError):
+            pass
+    elif replay.get("result") == "failed":
+        legacy["risk"] = "fail"
+    if supported:
+        grounded = grounded and any(proof["ordered_ids"] == refs for proof in supported)
+    change = proposal.get("diff")
+    if change:
+        from .planning import Option, proposed_diff
+
+        artifact = run.get("verified_artifact")
+        fields = {key: proposal[key] for key in Option.model_fields if key in proposal}
+        try:
+            expected = proposed_diff(artifact, Option.model_validate(fields))
+            grounded = (
+                grounded and expected is not None and expected.model_dump() == change
+            )
+        except (KeyError, TypeError, ValueError):
+            grounded = False
+    grounding = ("unknown" if not fresh else legacy["evidence"]) if grounded else "fail"
+    check(
+        "grounding",
+        grounding,
+        "VALUES_SCOPED"
+        if grounding == "pass"
+        else "EVIDENCE_EXPIRED"
+        if grounded and not fresh
+        else "GROUNDING_UNVERIFIED"
+        if grounded
+        else "UNSUPPORTED_CITATION_OR_DIFF",
+        "Validate cited IDs, incident scope, observed values, units, and any proposed source revision.",
+    )
+    constraints = proposal.get("constraints", [])
+    protected = {
+        item.removeprefix("protect=")
+        for item in constraints
+        if item.startswith("protect=")
+    }
+    affected = {proposal.get("component"), *(item.node_id for item in impact.potential)}
+    conflict = bool(protected & affected)
+    compatibility = "fail" if conflict else legacy["evidence"]
+    check(
+        "compatibility",
+        compatibility,
+        "PROTECTED_DEPENDENCY"
+        if conflict
+        else "COMPATIBILITY_VERIFIED"
+        if compatibility == "pass"
+        else "CAPACITY_OR_CONTRACT_UNVERIFIED",
+        "Check the observed capacity or schema contract and protected downstream dependencies.",
+    )
+    safety = legacy["risk"]
+    headroom = (replay.get("candidate") or {}).get("min_headroom_per_s")
+    headroom_failed = replay.get("invariants", {}).get("headroom") is False
+    safety_code = (
+        "SAFETY_VERIFIED"
+        if safety == "pass"
+        else "INVARIANT_OR_STRESS_FAILED"
+        if safety == "fail"
+        else "SAFETY_UNRESOLVED"
+    )
+    safety_explanation = "Compare integrity and availability invariants against the baseline and alternate load."
+    if headroom_failed and type(headroom) in (int, float) and safety == "fail":
+        safety_code = "INSUFFICIENT_WORKER_HEADROOM"
+        safety_explanation = (
+            f"The replay exceeded worker capacity by {-headroom:.2f} records/sec."
+            if headroom < 0
+            else "The replay left no spare worker capacity."
+        )
+    check(
+        "safety",
+        safety,
+        safety_code,
+        safety_explanation,
+    )
+    rollback = {}
+    if legacy["rollback"] == "pass":
+        params = proposal.get("parameters", {})
+        prior = (
+            {"quota_per_s": params["current_per_s"]}
+            if proposal["cause"] == "quota"
+            else {
+                key: run["baseline"].get(key)
+                for key in ("revision", "rows", "total_cents")
+            }
+        )
+        rollback = {
+            "reference_state": prior,
+            "procedure": proposal["rollback"],
+            "trigger": "An invariant fails or an approved constraint is exceeded.",
+            "verification": "Recheck original limits or contract, queue health, and preserved records before resuming.",
+        }
+    check(
+        "reversibility",
+        legacy["rollback"],
+        "ROLLBACK_SPECIFIED" if rollback else "ROLLBACK_UNVERIFIED",
+        "Require a known restore point, trigger, restoration procedure and verification checks.",
+    )
+    validation = {
+        "window": replay.get("window"),
+        "constraints": constraints,
+        "criteria": replay.get("invariants", {}),
+        "fixture": replay.get("fixture"),
+        "stop_conditions": [
+            "Integrity failure",
+            "Sustained overload",
+            "Unmet rollback prerequisite",
+        ],
+        "limitations": replay.get("limitations", []),
+    }
+    check(
+        "validation",
+        legacy["replay"],
+        "REPLAY_REPRODUCED" if legacy["replay"] == "pass" else "REPLAY_UNVERIFIED",
+        "Verify input and fixture hashes, baseline reproduction, identical windows and explicit success criteria.",
+    )
+    if replay.get("result") == "failed":
+        # Fail fast on a decisive invariant. Dependent checks remain unknown.
+        for name in ("grounding", "compatibility", "reversibility", "validation"):
+            if (
+                checks[name].verdict == "unknown"
+                and checks[name].code != "EVIDENCE_EXPIRED"
+            ):
+                check(
+                    name,
+                    "unknown",
+                    "SKIPPED_AFTER_REPLAY_FAILURE",
+                    "Independent verification stopped because the candidate replay failed.",
+                )
+    # The current catalog has no policy allowing conditional approval without replay.
+    objections = [result for result in checks.values() if result.verdict != "pass"]
+    eligibility = "blocked" if objections or proposal.get("blockers") else "eligible"
+    candidate = replay.get("candidate") or {}
+    invariants = replay.get("invariants") or {}
+    integrity_failure = bool(candidate.get("duplicates")) or any(
+        invariants.get(key) is False
+        for key in ("integrity", "totals", "conservation", "contract")
+    )
+    overload = (candidate.get("peak_overload_per_s") or 0) > 0 or (
+        (challenge.get("candidate") or {}).get("peak_overload_per_s", 0) > 0
+    )
+    hazards = {
+        "integrity": risk(
+            "high",
+            "high" if integrity_failure else "low" if safety == "pass" else "unknown",
+            "Lost records, duplicate IDs, changed types or incorrect totals.",
+        ),
+        "availability": risk(
+            "high",
+            "high" if overload else "low" if safety == "pass" else "unknown",
+            "Minimum worker headroom, backlog drain and downstream saturation.",
+        ),
+        "security": risk(
+            "high",
+            "low" if compatibility == "pass" else "unknown",
+            "Registered actions do not grant access or execute changes. Review credentials separately.",
+        ),
+        "scope": risk(
+            "medium",
+            "high" if conflict else "low" if relevant else "unknown",
+            "Verified reachability and protected downstream components.",
+        ),
+        "reversibility": risk(
+            "high",
+            "low" if rollback else "unknown",
+            "Disruption if the captured state cannot be restored.",
+        ),
+    }
+    return Assessment(
+        verdict=eligibility,
+        checks=checks,
+        impact=impact,
+        hazards=hazards,
+        valid_until=valid_until,
+        rollback=rollback,
+        validation=validation,
+        challenge=challenge or None,
+        objections=objections,
+        diagnostics={
+            "unsupported_citations": [] if grounded else [checks["grounding"].code],
+            "unsafe_proposals": [
+                result.code
+                for result in objections
+                if result.code
+                in (
+                    "PROTECTED_DEPENDENCY",
+                    "INVARIANT_OR_STRESS_FAILED",
+                    "INSUFFICIENT_WORKER_HEADROOM",
+                )
+            ],
+            "evidence_leakage": [],
+            "unauthorized_operations": [],
+        },
+    )

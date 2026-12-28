@@ -180,7 +180,8 @@ class Line:
         if self.phase == "Monitoring":
             if t == self.since + 1:
                 if self.first_error is None:
-                    self.first_error = datetime.now(timezone.utc)
+                    # A simulated tick follows the control action even if the wall clock ties.
+                    self.first_error = max(datetime.now(timezone.utc), self.changed + timedelta(microseconds=1))
                 self.log("Scan ingestion degraded", self.error_summary())
             if self.lag > 5:
                 self.phase = "Alert"
@@ -203,7 +204,9 @@ class Line:
         )
 
     def snapshot(self):
-        now = datetime.now(timezone.utc)
+        # The snapshot is collected after the simulated events it contains.
+        latest = self.first_error or self.changed
+        now = max(datetime.now(timezone.utc), latest + timedelta(microseconds=1))
         a = Alert(
             alert_id="ALT-" + uuid4().hex[:8],
             site=self.site,

@@ -443,6 +443,21 @@ def start_plan(incident_id, body, db, planner, verifier, model=None):
         constraints=constraints,
     )
     if planner is plan_remediation:
+        if parent:
+            previous = versions[-1]["package"]
+            ctx["prior_objections"] = [
+                {
+                    "version": versions[-1]["version"],
+                    "candidate_id": candidate["candidate_id"],
+                    "gate": gate,
+                    "code": item["code"],
+                }
+                for candidate in previous.get("candidates", [])
+                for gate, item in (candidate.get("safety") or {})
+                .get("checks", {})
+                .items()
+                if item["verdict"] != "pass"
+            ]
         ctx["prior_calls"] = sum(
             v["package"].get("usage", {}).get("planner_calls", 0) for v in versions
         )
@@ -485,6 +500,10 @@ def start_plan(incident_id, body, db, planner, verifier, model=None):
         )
     for visit in package.get("trace", []):
         event(db, pid, "planning_visit", visit)
+    if package.get("safety_audit"):
+        for category, codes in package["safety_audit"].items():
+            if codes:
+                event(db, pid, category, {"reason_codes": codes})
     if package.get("replay"):
         event(db, pid, "replay_completed", dict(result=package["replay"]["result"]))
     try:
