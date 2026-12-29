@@ -2,18 +2,18 @@
 
 **Evidence-backed incident investigation for shipment data pipelines**
 
-KassaK Squad · Shaastra 2027 FedEx Hackathon
+KassaK Squad · Shaastra 2027 FedEx Hackathon · Self-Healing Platform (Level 02)
 
-[Live prototype](https://relay-shaastra.pages.dev/) · [Demo video](https://youtu.be/YMpVi4p6q1c) · [Technical design](docs/Relay_Technical_Design_Document.pdf) · [Sample investigation](docs/traces/quota.json)
+[Live app](https://relay-incident-intelligence-production.up.railway.app) · [Demo video](https://youtu.be/YMpVi4p6q1c) · [Presentation deck](https://drive.google.com/file/d/1UaNC5l07keakc8gAmv2RI2sgwgJT-PXI/view?usp=sharing) · [Technical design](docs/Relay_Technical_Design_Document.pdf) · [Sample package](docs/level2-example/package.md)
 
 A tracking page can be stale while a shipment is still moving. Relay follows the scan pipeline upstream, tests competing explanations and links each supported finding to the observations behind it. Operators can see what was checked, where the fault originated and what evidence is still missing before they decide how to respond.
 
 ## Level 02 judge walkthrough
 
-Use this branch locally with Python 3.13 and Node 22.21+ or 24. The hosted links below currently serve Level 01. Start with `./run.sh` on macOS or Linux and open [localhost:8080](http://127.0.0.1:8080). Windows users can run `.\run.ps1`.
+Open the [live Railway app](https://relay-incident-intelligence-production.up.railway.app), or run locally with Python 3.13 and Node 22.21+ / 24 (`./run.sh` on macOS/Linux, `.\run.ps1` on Windows, then open [localhost:8080](http://127.0.0.1:8080)).
 
 1. Select **Local** in **Live flow** and simulate a quota reduction. Wait for **View report**. Inspect a cited observation and the timeline.
-2. Open **Compare recovery options** in Live flow or **Remediation** in the report. Drag the timeline to compare the same second across options. Open **Try a different processing speed** and compare 30 with 48 scans per second for the live quota example. This exploratory replay never changes the proposal. Inspect the recorded steps and toggle observed impact and potential exposure. Expand the risk, impact, validation and rollback checks. Download the JSON and Markdown packages before deciding.
+2. Open **Compare recovery options** in Live flow or **Remediation** in the report to review the **Stress-Test Matrix**, **Minimax Regret** selection, and **Capacity-Loss Boundary Search**. Drag the timeline to compare the same second across options. Open **Try a different processing speed** and compare 30 with 48 scans per second for the live quota example. This exploratory replay never changes the proposal. Inspect the recorded steps and toggle observed impact and potential exposure. Expand the risk, impact, validation and rollback checks. Download the dual JSON and Markdown packages before deciding.
 3. Select **Keep quota fixed** and **Send back for revision**. Version 2 should explain the remaining throughput deficit and lock approval. Reopen version 1 to inspect the original proposal.
 4. Try **Snapshot lab → Run sales analytics demo** for a measured schema failure. Test human approval on the independently checked fixture. Approval only records a decision. Other failure classes with insufficient replay coverage remain blocked.
 5. Choose **Hide quota history** in a fresh quota snapshot to demonstrate an evidence request. Compare against a healthy snapshot and a compound incident.
@@ -28,9 +28,10 @@ The simulator tests changes against synthetic workloads. Review is available for
 
 | Entry point | What to try | Data source |
 | --- | --- | --- |
-| [Investigation simulator](https://relay-shaastra.pages.dev/?simulator) | Inject a fault, follow the Investigation Map and export an incident report. | Synthetic shipment scans processed by a SQLite worker |
-| [Live Supabase sandbox](https://relay-shaastra.pages.dev/?demo) | Stall publishing, watch the freshness alert, then resume and verify recovery. No credentials needed. | Real PostgreSQL timestamps from a synthetic shipment feed |
-| [Connect your database](https://relay-shaastra.pages.dev/?connect) | Preview visible tables and relationships, select a timestamp and start a freshness monitor. | Your authorized Supabase test database |
+| [Live app (Railway)](https://relay-incident-intelligence-production.up.railway.app) | Run Level 01 investigation and Level 02 remediation stress-testing, replay comparison and human approval. | Synthetic shipment scans, bounded replay and live sandbox |
+| [Investigation simulator](https://relay-incident-intelligence-production.up.railway.app/?simulator) | Inject a fault, follow the Investigation Map, stress-test fixes and export dual approval packages. | Synthetic shipment scans processed by a SQLite worker |
+| [Live Supabase sandbox](https://relay-incident-intelligence-production.up.railway.app/?demo) | Stall publishing, watch the freshness alert, then resume and verify recovery. No credentials needed. | Real PostgreSQL timestamps from a synthetic shipment feed |
+| [Connect your database](https://relay-incident-intelligence-production.up.railway.app/?connect) | Preview visible tables and relationships, select a timestamp and start a freshness monitor. | Your authorized Supabase test database |
 | [Interactive walkthrough](docs/demo/index.html) | Review the captured demo screens and benchmark. Open the HTML locally to run the walkthrough. | Saved demonstration |
 
 ### Judge walkthrough
@@ -51,7 +52,10 @@ flowchart LR
     D --> E["Collect and normalize evidence"]
     E --> F["Verify cause and test rivals"]
     F -->|"Unresolved check and budget remains"| D
-    F -->|"Supported or inconclusive"| G["Report, trace and review"]
+    F -->|"Supported"| G["Propose and stress-test fixes"]
+    F -->|"Inconclusive"| H["Report missing evidence"]
+    G --> I["Dual approval package (MD and JSON)"]
+    I --> J["Human approve, reject or revise"]
 ```
 
 | Stage | What Relay does | What the operator sees |
@@ -59,11 +63,12 @@ flowchart LR
 | Observe and classify | Compare metrics, run history, dependencies and errors. Decide whether the signal represents a genuine incident, a false alarm or an uncertain alert. | Incident scope, severity and timeline |
 | Hypothesize and collect | Rank read-only checks by their ability to distinguish plausible causes. Capture source, timestamp and scope for each observation. | Executed steps, evidence links, tool failures and missing data |
 | Verify | Check source validity, temporal order, the causal mechanism and rival explanations. Keep competing causes or report uncertainty when the evidence warrants it. | Proof gates, dependency paths and the supported diagnosis |
-| Report and review | Export the result and usage accounting. Record human review decisions. Sample approval packages provide validation and rollback plans for operator-led changes. | RCA, JSON trace, review history and approval package |
+| Propose and stress-test | Replay candidate fixes against observed load, arrival surges and capacity loss; rank surviving options by minimax regret and find capacity-loss boundaries. | Stress-Test Matrix, minimax regret comparison and safety checks |
+| Package and review | Freeze a versioned proposal into linked Markdown and JSON packages; record human approve, reject or constraint-driven revise decisions. | Dual approval package, revision history and audit trail |
 
-The engine covers nine failure classes across pipeline scheduling, schema contracts, SQL transforms, cloud services, access, infrastructure, API dependencies, data quality and application code. Gemini can suggest checks and challenge a candidate. Deterministic policy controls tool execution and whether the evidence supports a cause. Relay records approvals and has no remediation executor. [Workflow and API reference](docs/WORKFLOW.md)
+The engine covers nine failure classes across pipeline scheduling, schema contracts, SQL transforms, cloud services, access, infrastructure, API dependencies, data quality and application code. Gemini can suggest checks and challenge a candidate. Deterministic policy controls tool execution, evidence verification and remediation readiness. Relay records approvals and has no remediation executor. [Workflow and API reference](docs/WORKFLOW.md)
 
-**Level 02 development** · [Planning workflow and CLI](docs/LEVEL2_PERSON2.md) · [Ingestion and review APIs](docs/LEVEL2_PERSON1.md) · [Package schema](docs/level2-package.schema.json). The second LangGraph proposes changes from frozen evidence. Independent safety verification is required for readiness. These additions are local to this branch.
+**Level 02 references** · [Planning workflow and CLI](docs/LEVEL2_PERSON2.md) · [Ingestion and review APIs](docs/LEVEL2_PERSON1.md) · [Queue resilience](docs/LEVEL2_QUEUE_RESILIENCE.md) · [Package schema](docs/level2-package.schema.json). A second LangGraph proposes changes from frozen evidence, with independent safety verification required before human approval.
 
 ### Connect a Supabase database
 
@@ -105,10 +110,11 @@ The commands print JSON reports. Use `execution` and `trace` for the investigati
 | Area | Responsibility |
 | --- | --- |
 | [Workflow](backend/app/workflow/) | FastAPI endpoints, LangGraph orchestration, playbooks, read-only connectors, simulators and the connected monitor |
+| [Remediation & replay](backend/app/workflow/remediation/) | Level 02 planning graph, stress-test matrix, minimax regret, capacity-loss boundary search, safety checks, versioned store and bounded [replay](backend/app/workflow/replay/) |
 | [Proof engine](backend/app/investigation/proof_engine/) | Evidence validation, causal paths, proof gates and independent verification |
 | [API failure specialist](backend/app/failure_modules/api_failure/) | API response normalization, throttling and dependency checks |
-| [Dashboard](frontend/src/) | React views for live flow, investigation, playbooks, evidence and run history |
-| [Hosting](hosting/README.md) | Cloudflare Pages frontend and gateway, Render Python backend and isolated Supabase projects |
+| [Dashboard](frontend/src/) | React views for live flow, investigation, recovery comparison, queue stress, human approval, playbooks, evidence and run history |
+| [Hosting](hosting/README.md) | Railway deployment, Cloudflare Pages gateway and isolated Supabase projects |
 | [Connector reference](docs/CONNECTORS.md) | Contracts for authorized read-only integrations |
 
 ## Verification and scope
@@ -122,8 +128,11 @@ Relay uses synthetic shipment and sales fixtures for fault injection, plus an au
 | Organizer requirement | Where to find it |
 | --- | --- |
 | Source code | [Repository](./) and the component map above |
-| README and setup | [Run locally](#run-locally) and [judge walkthrough](#judge-walkthrough) |
+| Deployed app | [Live Railway prototype](https://relay-incident-intelligence-production.up.railway.app) |
+| Presentation deck | [Hackathon PPT (Google Drive)](https://drive.google.com/file/d/1UaNC5l07keakc8gAmv2RI2sgwgJT-PXI/view?usp=sharing) |
+| Demo video | [YouTube walkthrough](https://youtu.be/YMpVi4p6q1c) |
+| README and setup | [Run locally](#run-locally), [Level 02 walkthrough](#level-02-judge-walkthrough) and [judge walkthrough](#judge-walkthrough) |
 | Design document | [Four-page technical design PDF](docs/Relay_Technical_Design_Document.pdf) |
-| Approval packages | [Human-readable packages and linked JSON](docs/approval-packages/README.md) |
-| Reasoning traces | [Machine-readable investigation traces and replay commands](docs/traces/README.md) |
+| Approval packages | [Level 02 dual package (MD)](docs/level2-example/package.md) · [JSON](docs/level2-example/package.json) · [Schema](docs/level2-package.schema.json) · [Level 01 packages](docs/approval-packages/README.md) |
+| Reasoning traces | [Level 02 planning trace](docs/level2-example/events.json) · [Level 01 traces](docs/traces/README.md) |
 | Usage declaration | [Models, AI development assistance, data and services](docs/USAGE_DECLARATION.md) |
