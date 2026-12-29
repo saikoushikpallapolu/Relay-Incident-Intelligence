@@ -674,6 +674,8 @@ export default function Approval({
         )}
       </section>
       <section className="card" id="human-review">
+        <div className="approvalLayout">
+        <div className="approvalMeta">
         <div className={'reviewIcon ' + (ready ? 'good' : '')}>
           {ready ? <ShieldCheck size={27} /> : <LockKeyhole size={23} />}
         </div>
@@ -728,6 +730,8 @@ export default function Approval({
             <strong>{label(d.action)}</strong> {d.comment}
           </p>
         ))}
+        </div>
+        <div className="approvalControls">
         {pending && (
           <>
             <label>
@@ -849,6 +853,8 @@ export default function Approval({
             <a href={'/api/' + path + '/export/md'}>Download Markdown</a>
           </div>
         )}
+        </div>
+        </div>
       </section>
     </div>
   )

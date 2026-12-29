@@ -1,6 +1,6 @@
 .reviewGrid {
   display: grid;
-  grid-template-columns: minmax(0, 1.85fr) minmax(285px, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
   align-items: start;
   overflow-wrap: anywhere;
@@ -697,4 +697,26 @@
 .reviewGrid .technicalReview {
   border-top: 1px solid var(--rule);
   padding: 11px 0;
+}
+#human-review .approvalLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  gap: 24px;
+  align-items: start;
+}
+#human-review .approvalMeta {
+  position: relative;
+}
+#human-review .approvalMeta .reviewIcon {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+#human-review .approvalControls label:first-child {
+  margin-top: 0;
+}
+@media (max-width: 850px) {
+  #human-review .approvalLayout {
+    grid-template-columns: 1fr;
+  }
 }
