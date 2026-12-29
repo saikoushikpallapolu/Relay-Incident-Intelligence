@@ -4,7 +4,10 @@
 
 KassaK Squad · Shaastra 2027 FedEx Hackathon · Self-Healing Platform (Level 02)
 
-[Live app](https://relay-incident-intelligence-production.up.railway.app) · [Demo video](https://youtu.be/YMpVi4p6q1c) · [Presentation deck](https://drive.google.com/file/d/1UaNC5l07keakc8gAmv2RI2sgwgJT-PXI/view?usp=sharing) · [Technical design](docs/Relay_Technical_Design_Document.pdf) · [Sample package](docs/level2-example/package.md)
+[Live app](https://relay-incident-intelligence-production.up.railway.app) · **[Demo video](https://youtu.be/21fjA-IsXco)** · [Presentation deck](https://drive.google.com/file/d/1UaNC5l07keakc8gAmv2RI2sgwgJT-PXI/view?usp=sharing) · [Technical design](docs/Relay_Technical_Design_Document.pdf) · [Sample package](docs/level2-example/package.md)
+
+> [!IMPORTANT]
+> **Watch the Demo Video:** **[Relay Level 02 End-to-End Walkthrough (YouTube)](https://youtu.be/21fjA-IsXco)**
 
 A tracking page can be stale while a shipment is still moving. Relay follows the scan pipeline upstream, tests competing explanations and links each supported finding to the observations behind it. Operators can see what was checked, where the fault originated and what evidence is still missing before they decide how to respond.
 
@@ -130,7 +133,7 @@ Relay uses synthetic shipment and sales fixtures for fault injection, plus an au
 | Source code | [Repository](./) and the component map above |
 | Deployed app | [Live Railway prototype](https://relay-incident-intelligence-production.up.railway.app) |
 | Presentation deck | [Hackathon PPT (Google Drive)](https://drive.google.com/file/d/1UaNC5l07keakc8gAmv2RI2sgwgJT-PXI/view?usp=sharing) |
-| Demo video | [YouTube walkthrough](https://youtu.be/YMpVi4p6q1c) |
+| Demo video | **[YouTube walkthrough](https://youtu.be/21fjA-IsXco)** |
 | README and setup | [Run locally](#run-locally), [Level 02 walkthrough](#level-02-judge-walkthrough) and [judge walkthrough](#judge-walkthrough) |
 | Design document | [Four-page technical design PDF](docs/Relay_Technical_Design_Document.pdf) |
 | Approval packages | [Level 02 dual package (MD)](docs/level2-example/package.md) · [JSON](docs/level2-example/package.json) · [Schema](docs/level2-package.schema.json) · [Level 01 packages](docs/approval-packages/README.md) |
