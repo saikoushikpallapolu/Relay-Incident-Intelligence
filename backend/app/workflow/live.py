@@ -60,6 +60,7 @@ class Line:
         self.last_seen = 0
         self.phase = "Healthy"
         self.result = None
+        self.planning_visits = []
         self.execution = []
         self.requested_model = False
         self.first_error = None
@@ -92,6 +93,7 @@ class Line:
     def inject(self, fault, site, hide, key):
         if self.phase != "Healthy" or self.pending:
             raise ValueError()
+        self.planning_visits = []
         self.events.clear()
         self.execution = []
         self.requested_model = bool(key)
@@ -395,7 +397,12 @@ class Line:
                 on_step=lambda entry: self.log(entry["step"], entry["detail"], "agent"),
             )
             r["source"] = "Live simulation"
-            self.result = await asyncio.to_thread(save, r, model) if model else await asyncio.to_thread(save, r)
+            from .remediation.planning import live_visits
+            token = live_visits.set(self.planning_visits)
+            try:
+                self.result = await asyncio.to_thread(save, r, model) if model else await asyncio.to_thread(save, r)
+            finally:
+                live_visits.reset(token)
             self.phase = "Diagnosed" if r["root_causes"] else "Inconclusive"
             self.log(
                 "Report ready",
@@ -443,6 +450,7 @@ class Line:
             else "",
             trend=list(self.trend),
             events=list(self.events),
+            recovery_steps=list(self.planning_visits),
             execution=self.execution,
             requested_model=self.requested_model,
             fault=self.fault,

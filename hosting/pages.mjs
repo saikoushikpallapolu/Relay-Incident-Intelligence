@@ -45,7 +45,7 @@ export default {
         }
         if (upstream.headers.get('content-type')?.includes('application/json'))
           return new Response(upstream.body,{status:upstream.status,headers:{
-            'Content-Type':'application/json','Cache-Control':'private,no-store','X-Content-Type-Options':'nosniff'
+            ...(upstream.status===429?{'Retry-After':upstream.headers.get('Retry-After')||'2'}:{}),'Content-Type':'application/json','Cache-Control':'private,no-store','X-Content-Type-Options':'nosniff'
           }})
       } catch { /* Provider errors may contain internal details. */ }
       return Response.json({detail:'Relay is waking up. Retry in a minute.'},{status:503})

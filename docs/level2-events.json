@@ -2,7 +2,7 @@
   {
     "seq": 1,
     "event_type": "planning_started",
-    "created_at": "2026-12-27T06:38:46.563990+00:00",
+    "created_at": "2026-12-29T14:02:51.043457+00:00",
     "detail": {
       "version": 1
     }
@@ -10,11 +10,11 @@
   {
     "seq": 2,
     "event_type": "planning_visit",
-    "created_at": "2026-12-27T06:38:46.569916+00:00",
+    "created_at": "2026-12-29T14:02:51.054342+00:00",
     "detail": {
       "node": "eligibility",
-      "at": "2026-12-27T06:38:46.565205Z",
-      "duration_ms": 0.006,
+      "at": "2026-12-29T14:02:51.044845Z",
+      "duration_ms": 0.007,
       "candidate_id": null,
       "check": "Check evidence scope and four diagnostic gates",
       "evidence_ids": [
@@ -36,11 +36,11 @@
   {
     "seq": 3,
     "event_type": "planning_visit",
-    "created_at": "2026-12-27T06:38:46.570024+00:00",
+    "created_at": "2026-12-29T14:02:51.054490+00:00",
     "detail": {
       "node": "catalog",
-      "at": "2026-12-27T06:38:46.565572Z",
-      "duration_ms": 0.043,
+      "at": "2026-12-29T14:02:51.045316Z",
+      "duration_ms": 0.093,
       "candidate_id": null,
       "check": "Match mechanism to allowed action",
       "evidence_ids": [
@@ -62,11 +62,11 @@
   {
     "seq": 4,
     "event_type": "planning_visit",
-    "created_at": "2026-12-27T06:38:46.570032+00:00",
+    "created_at": "2026-12-29T14:02:51.054498+00:00",
     "detail": {
       "node": "constraints",
-      "at": "2026-12-27T06:38:46.565711Z",
-      "duration_ms": 0.0,
+      "at": "2026-12-29T14:02:51.045471Z",
+      "duration_ms": 0.001,
       "candidate_id": "quota-restore",
       "check": "Check reviewer policy, prerequisites and coverage",
       "evidence_ids": [
@@ -82,11 +82,11 @@
   {
     "seq": 5,
     "event_type": "planning_visit",
-    "created_at": "2026-12-27T06:38:46.570038+00:00",
+    "created_at": "2026-12-29T14:02:51.054505+00:00",
     "detail": {
       "node": "risk_and_impact",
-      "at": "2026-12-27T06:38:46.565715Z",
-      "duration_ms": 0.0,
+      "at": "2026-12-29T14:02:51.045477Z",
+      "duration_ms": 0.001,
       "candidate_id": "quota-restore",
       "check": "Identify exposure and failure mode",
       "evidence_ids": [
@@ -102,11 +102,11 @@
   {
     "seq": 6,
     "event_type": "planning_visit",
-    "created_at": "2026-12-27T06:38:46.570044+00:00",
+    "created_at": "2026-12-29T14:02:51.054511+00:00",
     "detail": {
       "node": "constraints",
-      "at": "2026-12-27T06:38:46.565717Z",
-      "duration_ms": 0.0,
+      "at": "2026-12-29T14:02:51.045480Z",
+      "duration_ms": 0.001,
       "candidate_id": "quota-paced",
       "check": "Check reviewer policy, prerequisites and coverage",
       "evidence_ids": [
@@ -122,10 +122,10 @@
   {
     "seq": 7,
     "event_type": "planning_visit",
-    "created_at": "2026-12-27T06:38:46.570049+00:00",
+    "created_at": "2026-12-29T14:02:51.054517+00:00",
     "detail": {
       "node": "risk_and_impact",
-      "at": "2026-12-27T06:38:46.565719Z",
+      "at": "2026-12-29T14:02:51.045482Z",
       "duration_ms": 0.0,
       "candidate_id": "quota-paced",
       "check": "Identify exposure and failure mode",
@@ -142,11 +142,11 @@
   {
     "seq": 8,
     "event_type": "planning_visit",
-    "created_at": "2026-12-27T06:38:46.570054+00:00",
+    "created_at": "2026-12-29T14:02:51.054523+00:00",
     "detail": {
       "node": "replay",
-      "at": "2026-12-27T06:38:46.567189Z",
-      "duration_ms": 1.215,
+      "at": "2026-12-29T14:02:51.047098Z",
+      "duration_ms": 1.341,
       "candidate_id": "quota-restore",
       "check": "Compare baseline and candidate on identical inputs",
       "evidence_ids": [
@@ -162,11 +162,11 @@
   {
     "seq": 9,
     "event_type": "planning_visit",
-    "created_at": "2026-12-27T06:38:46.570059+00:00",
+    "created_at": "2026-12-29T14:02:51.054528+00:00",
     "detail": {
       "node": "replay",
-      "at": "2026-12-27T06:38:46.568306Z",
-      "duration_ms": 1.109,
+      "at": "2026-12-29T14:02:51.048735Z",
+      "duration_ms": 1.632,
       "candidate_id": "quota-paced",
       "check": "Compare baseline and candidate on identical inputs",
       "evidence_ids": [
@@ -182,51 +182,51 @@
   {
     "seq": 10,
     "event_type": "planning_visit",
-    "created_at": "2026-12-27T06:38:46.570064+00:00",
+    "created_at": "2026-12-29T14:02:51.054533+00:00",
     "detail": {
       "node": "verify",
-      "at": "2026-12-27T06:38:46.568459Z",
-      "duration_ms": 0.0,
+      "at": "2026-12-29T14:02:51.049309Z",
+      "duration_ms": 0.28,
       "candidate_id": "quota-restore",
-      "check": "Require independent evidence, impact, risk, rollback and replay checks",
+      "check": "Require causal relevance, grounding, compatibility, safety, rollback and validation",
       "evidence_ids": [
         "E05",
         "E04",
         "E01"
       ],
       "result": "blocked",
-      "reason": "Failed checks: headroom",
+      "reason": "Failed checks: headroom SKIPPED_AFTER_REPLAY_FAILURE · Independent verification stopped because the candidate replay failed. SKIPPED_AFTER_REPLAY_FAILURE · Independent verification stopped because the candidate replay failed. INSUFFICIENT_WORKER_HEADROOM · The replay exceeded worker capacity by 31.67 records/sec. SKIPPED_AFTER_REPLAY_FAILURE · Independent verification stopped because the candidate replay failed. SKIPPED_AFTER_REPLAY_FAILURE · Independent verification stopped because the candidate replay failed.",
       "next_action": "rank"
     }
   },
   {
     "seq": 11,
     "event_type": "planning_visit",
-    "created_at": "2026-12-27T06:38:46.570069+00:00",
+    "created_at": "2026-12-29T14:02:51.054556+00:00",
     "detail": {
       "node": "verify",
-      "at": "2026-12-27T06:38:46.568464Z",
-      "duration_ms": 0.001,
+      "at": "2026-12-29T14:02:51.052211Z",
+      "duration_ms": 2.895,
       "candidate_id": "quota-paced",
-      "check": "Require independent evidence, impact, risk, rollback and replay checks",
+      "check": "Require causal relevance, grounding, compatibility, safety, rollback and validation",
       "evidence_ids": [
         "E05",
         "E04",
         "E01"
       ],
-      "result": "blocked",
-      "reason": "Independent verification required.",
+      "result": "pass",
+      "reason": "All mandatory checks passed.",
       "next_action": "rank"
     }
   },
   {
     "seq": 12,
     "event_type": "planning_visit",
-    "created_at": "2026-12-27T06:38:46.570088+00:00",
+    "created_at": "2026-12-29T14:02:51.054562+00:00",
     "detail": {
       "node": "rank",
-      "at": "2026-12-27T06:38:46.568603Z",
-      "duration_ms": 0.003,
+      "at": "2026-12-29T14:02:51.052426Z",
+      "duration_ms": 0.02,
       "candidate_id": null,
       "check": "Compare verified coverage, replay and blockers",
       "evidence_ids": [
@@ -240,7 +240,7 @@
         "E08",
         "E09"
       ],
-      "result": "no verified option",
+      "result": "verified",
       "reason": "Unverified options remain review notes only.",
       "next_action": "package"
     }
@@ -248,11 +248,11 @@
   {
     "seq": 13,
     "event_type": "planning_visit",
-    "created_at": "2026-12-27T06:38:46.570095+00:00",
+    "created_at": "2026-12-29T14:02:51.054568+00:00",
     "detail": {
       "node": "package",
-      "at": "2026-12-27T06:38:46.568889Z",
-      "duration_ms": 0.002,
+      "at": "2026-12-29T14:02:51.052777Z",
+      "duration_ms": 0.003,
       "candidate_id": null,
       "check": "Freeze proposal and stop",
       "evidence_ids": [
@@ -266,27 +266,37 @@
         "E08",
         "E09"
       ],
-      "result": "blocked",
-      "reason": "No candidate is cleared for approval. Request 166.667/s and pace admission at 126.25 unique records/s. Independent verification required.",
-      "next_action": "stop"
+      "result": "ready",
+      "reason": "Verified proposal awaiting a human decision. Request 166.667/s and pace admission at 126.25 unique records/s.",
+      "next_action": "human_review"
     }
   },
   {
     "seq": 14,
+    "event_type": "unsafe_proposals",
+    "created_at": "2026-12-29T14:02:51.054574+00:00",
+    "detail": {
+      "reason_codes": [
+        "INSUFFICIENT_WORKER_HEADROOM"
+      ]
+    }
+  },
+  {
+    "seq": 15,
     "event_type": "replay_completed",
-    "created_at": "2026-12-27T06:38:46.570101+00:00",
+    "created_at": "2026-12-29T14:02:51.054580+00:00",
     "detail": {
       "result": "passed"
     }
   },
   {
-    "seq": 15,
+    "seq": 16,
     "event_type": "package_created",
-    "created_at": "2026-12-27T06:38:46.570239+00:00",
+    "created_at": "2026-12-29T14:02:51.055411+00:00",
     "detail": {
       "version": 1,
-      "status": "blocked",
-      "sha256": "a514791f144f94ad87e62b978086954e1609bbfed7286a6b6c6978b3fcdb42d3"
+      "status": "ready",
+      "sha256": "a9d8d6c87e2517c53b8a08965338dd883ac793690fbdc7dd714becc8d435108b"
     }
   }
 ]

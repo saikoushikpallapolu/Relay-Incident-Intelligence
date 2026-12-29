@@ -4,7 +4,7 @@ import asyncio
 import json
 import os
 import sqlite3
-from contextlib import closing
+from contextlib import closing, asynccontextmanager
 from contextvars import ContextVar
 import time
 from pathlib import Path
@@ -37,6 +37,29 @@ app.add_middleware(
     TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"]
 )
 slots = asyncio.Semaphore(4)
+waiting = 0
+
+
+@asynccontextmanager
+async def admission():
+    # Only the event loop changes this counter. Keep four active jobs and bound both wait and depth.
+    global waiting
+    busy = HTTPException(
+        429, "Relay is busy. Retry in two seconds.", headers={"Retry-After": "2"}
+    )
+    if waiting >= 32:
+        raise busy
+    waiting += 1
+    try:
+        await asyncio.wait_for(slots.acquire(), timeout=6)
+    except TimeoutError:
+        raise busy
+    finally:
+        waiting -= 1
+    try:
+        yield
+    finally:
+        slots.release()
 
 
 @app.middleware("http")
@@ -113,7 +136,7 @@ def save(r, planning_model=None):
     from .remediation.routes import automatic_plan
 
     try:
-        plan = automatic_plan(r["id"], planning_model if not visitor.get() else None)
+        plan = automatic_plan(r["id"], planning_model)
     except Exception:
         plan = {"status": "unavailable", "retry_url": f"/api/runs/{r['id']}/plans"}
     return {**r, "planning": plan}
@@ -152,9 +175,9 @@ async def execute(bundle, use_model, source):
     key = env_key() if use_model else None
     if use_model and not key:
         raise HTTPException(409, "Gemini is not configured on this server.")
-    if slots.locked():
-        raise HTTPException(429, "Investigation capacity reached. Please retry.")
-    async with slots:
+    async with admission():
+        if use_model and reserve_model:
+            await reserve_model()
         model = (
             GeminiAdapter(
                 api_key=key,
@@ -198,8 +221,6 @@ async def execute(bundle, use_model, source):
 async def launch(body: Simulation):
     if body.scenario not in SCENARIOS or body.site not in HUBS:
         raise HTTPException(422, "Unknown hub or scenario")
-    if body.gemini and reserve_model:
-        await reserve_model()
     bundle = simulate(body.scenario, body.site, body.withhold, body.volume)
     return await execute(bundle, body.gemini, "Simulation")
 
@@ -224,7 +245,7 @@ async def ingest(body: Snapshot):
 
 @app.post("/api/replay")
 async def replay_fixture(body: ReplayRequest):
-    async with slots:
+    async with admission():
         try:
             return await replay(body)
         except (ValueError, OverflowError) as exc:
@@ -275,7 +296,17 @@ def review(run_id: str, body: dict):
         raise HTTPException(422, "Invalid review decision")
     from datetime import datetime, timezone
 
-    with closing(connect()) as c, c:
+    # Take the same visitor lock as a hosted decision before updating diagnostic feedback.
+    from contextlib import ExitStack, contextmanager
+    from .remediation.store import session, get_db_path
+
+    with ExitStack() as stack:
+        if visitor.get():
+            hosted_store = stack.enter_context(
+                contextmanager(session)(None, get_db_path())
+            )
+        c = stack.enter_context(closing(connect()))
+        stack.enter_context(c)
         c.execute("BEGIN IMMEDIATE")
         row = c.execute("SELECT payload FROM history WHERE id=?", (run_id,)).fetchone()
         if not row:
@@ -285,6 +316,11 @@ def review(run_id: str, body: dict):
             dict(decision=body["decision"], at=datetime.now(timezone.utc).isoformat())
         )
         c.execute("UPDATE history SET payload=? WHERE id=?", (json.dumps(r), run_id))
+        if visitor.get():
+            hosted_store.execute(
+                "UPDATE plan_reports SET payload=? WHERE incident_id=?",
+                (json.dumps(r, allow_nan=False), run_id),
+            )
     return r
 
 
@@ -330,6 +366,10 @@ async def inject(body: Control):
     if body.fault not in FAULTS or body.site not in HUBS:
         raise HTTPException(422, "Unsupported control")
     key = None
+    if line.phase != "Healthy" or line.pending:
+        raise HTTPException(
+            409, "Restore the running line before injecting another fault."
+        )
     if body.gemini:
         if reserve_model:
             await reserve_model()

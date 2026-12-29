@@ -310,6 +310,7 @@ def record_decision(
     constraints: list[str] | None = None,
     expected_version: int | None = None,
     current_digest: str | None = None,
+    approval_guard=None,
 ) -> dict[str, Any]:
     """Record a human decision against a frozen package version.
 
@@ -380,6 +381,8 @@ def record_decision(
             if expected_sha256 != pkg["package_sha256"]:
                 raise ConflictError("Package digest does not match the stored version.")
 
+            if action == "approve" and approval_guard and (hold := approval_guard()):
+                raise ConflictError(hold)
             if action == "approve" and current_digest is not None:
                 from .safety import approval_current
 
@@ -412,6 +415,12 @@ def record_decision(
                     f"A decision ({existing[0][0]!r}) has already been recorded for package {plan_id!r}."
                 )
 
+            if (
+                action == "reject"
+                and current_digest is not None
+                and not (comment or "").strip()
+            ):
+                raise ValueError("Explain why this proposal was rejected.")
             conn.execute(
                 f"INSERT INTO plan_decisions ({', '.join(_DEC_COLS)}) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (

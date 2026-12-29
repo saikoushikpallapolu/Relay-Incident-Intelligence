@@ -293,7 +293,7 @@ export default function ConnectDatabase() {
   if (m)
     return (
       <Suspense fallback={<main role="status">Loading dashboard…</main>}>
-        <DemoDashboard
+        <DemoDashboard planToken={hosted&&!demo?token:undefined}
           m={m}
           error={error}
           manage={demo ? undefined : act}

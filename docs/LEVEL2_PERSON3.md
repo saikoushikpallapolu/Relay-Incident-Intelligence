@@ -12,7 +12,7 @@
 
 ## Policy
 
-A recommendation is eligible for human review when all six mandatory checks pass. Candidates without enough evidence remain blocked. The current quota and schema actions both require replay, so neither has a conditional review exception. Other actions remain blocked until an independent validation policy and a suitable fixture exist.
+A recommendation is eligible for human review when all six mandatory checks pass. Candidates without enough evidence remain blocked. Quota and registered sales schema actions require replay. Server-generated shipment scenarios additionally allow simulated review of scan contract restoration, job catch-up and duplicate quarantine after replay, a second load and independent checks. Imported reports cannot select shipment fixture privileges. Other modeled actions require more evidence. A disputed or reopened diagnosis, a restored live incident or a changed live throughput envelope stops approval.
 
 The package retains the original diagnostic confidence and a separate change assessment. A confirmed, fresh dependency edge contributes to potential exposure. Assumed or stale edges remain investigative leads. The same downstream node is listed once per candidate. Measured counts retain their evidence IDs and original units.
 

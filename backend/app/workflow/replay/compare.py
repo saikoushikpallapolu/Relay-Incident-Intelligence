@@ -80,6 +80,14 @@ def queue_metrics(load, deadline):
             done -= count
         oldest = max(oldest, second + 1 - pending[0][0] if pending else 0)
     return dict(
+        # Keep real observations, including the exact clearance point, bounded for long replays.
+        series=[[0, result.initial_backlog]]
+        + [
+            [t, step.backlog_end]
+            for t, step in enumerate(result.steps, 1)
+            if t % max(1, math.ceil(len(result.steps) / 300)) == 0
+            or t in (1, len(result.steps), result.first_drained_second)
+        ],
         backlog=result.final_backlog,
         peak_pending_age_s=oldest,
         completed=result.total_completed,

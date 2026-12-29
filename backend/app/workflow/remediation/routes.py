@@ -103,7 +103,7 @@ def _render_markdown(pkg: dict[str, Any]) -> str:
         _esc(body.get("summary", "No summary provided.")),
         "",
         *[
-            f"## {key.title()}\n\n{_esc(body[key])}\n"
+            f"## {key.replace('_', ' ').title()}\n\n{_esc(', '.join(body[key]) if isinstance(body[key], list) else body[key])}\n"
             for key in (
                 "change",
                 "impact",
@@ -124,7 +124,7 @@ def _render_markdown(pkg: dict[str, Any]) -> str:
         *[
             f"- **{_esc(c['candidate_id'])}** · {_esc(c['component'])} · {_esc(c['change'])} "
             f"Evidence {_esc(', '.join(c['evidence_ids']))}. Replay {_esc((c.get('replay') or {}).get('result', 'unavailable'))}. "
-            f"{_esc(' '.join(c['blockers']))}"
+            f"{_esc(c['blockers'][0] if c['blockers'] else '')}"
             for c in body.get("candidates", [])
         ],
         "",
@@ -155,23 +155,61 @@ def _render_markdown(pkg: dict[str, Any]) -> str:
                 f"(version `{d['version']}`, digest `{_esc(d['package_sha256'][:12])}…`){comment}"
             )
     else:
-        lines.append("- Pending human review. No decision recorded.")
+        lines.append(
+            "- No decision recorded. "
+            + (
+                "Awaiting human review."
+                if env["status"] == "ready"
+                else "Approval unavailable."
+            )
+        )
+    lines.extend(["", "## Independent checks", ""])
+    for option in body.get("candidates", []):
+        assessment = option.get("safety") or {}
+        trial = option.get("replay") or {}
+        numbers = trial.get("candidate") or {}
+        lines.extend(
+            [
+                "",
+                "### " + _esc(option["candidate_id"]),
+                "",
+                "- Review eligibility · "
+                + _esc(assessment.get("verdict", "unverified")),
+                "- Replay window · " + _esc(trial.get("window", "unavailable")),
+                "- Additional test · "
+                + _esc((assessment.get("challenge") or {}).get("result", "not run")),
+                "- Risk · " + _esc(option["risk"]),
+                "- Rollback · " + _esc(option["rollback"]),
+            ]
+        )
+        for key, unit in (
+            ("drain_s", "Seconds to clear"),
+            ("backlog", "Remaining scans"),
+            ("peak_overload_per_s", "Peak excess scans/s"),
+            ("unresolved", "Unresolved in sample"),
+            ("rows", "Rows"),
+            ("total_cents", "Total cents"),
+        ):
+            if type(numbers.get(key)) in (int, float):
+                lines.append(f"- {unit} · {numbers[key]:,.2f}")
+        for gate, item in assessment.get("checks", {}).items():
+            lines.append(
+                "- "
+                + _esc(gate.replace("_", " "))
+                + " · "
+                + _esc(item["verdict"])
+                + " · "
+                + _esc(item["explanation"])
+            )
+        for note in trial.get("limitations", []):
+            lines.append("- " + _esc(note))
     lines.extend(
         [
             "",
-            "## Frozen package JSON",
-            "",
-            *[
-                "    " + line
-                for line in json.dumps(
-                    body, sort_keys=True, indent=2, ensure_ascii=False
-                )
-                .replace("<", r"\u003c")
-                .replace(">", r"\u003e")
-                .splitlines()
-            ],
+            "The matching JSON download contains all inputs, measurements and replay series. Compare the package SHA-256 above to verify the version.",
             "",
             "_Recording an approval stops the workflow. Relay never executes changes._",
+            "",
         ]
     )
     return "\n".join(line.rstrip() for line in lines) + "\n"
@@ -552,6 +590,52 @@ def get_incident_plans(
     }
 
 
+def review_hold(run, package):
+    if not run:
+        return "Incident unavailable. Run a fresh investigation."
+    if any(item["decision"] in ("reject", "reopen") for item in run.get("reviews", [])):
+        return (
+            "Diagnosis disputed. Run a fresh investigation before approving a proposal."
+        )
+    if run.get("recovered") or run.get("review") == "Rejected":
+        return "Monitor recovered or diagnosis rejected. Review a fresh observation."
+    if run.get("source") == "Live simulation":
+        from .. import server
+
+        sid = server.visitor.get()
+        line = server.lines.get(sid) if sid else server.line
+        if (
+            not line
+            or not line.fault
+            or line.phase != "Diagnosed"
+            or (line.result or {}).get("id") != run["id"]
+        ):
+            return "This live incident has ended or changed. Its plan is historical."
+        selected = next(
+            (
+                c
+                for c in package.get("candidates", [])
+                if c["candidate_id"] == package.get("selected_candidate_id")
+            ),
+            None,
+        )
+        if selected and selected["cause"] == "quota":
+            params = selected["parameters"]
+            if (
+                line.rate != params["current_per_s"]
+                or line.load != params["arrivals_per_s"]
+                or line.worker_capacity != params["worker_capacity_per_s"]
+            ):
+                return "Throughput changed since replay. Investigate again."
+            throughput = min(
+                params["quota_per_s"] / (1 + params["retries_per_item"]),
+                params.get("admission_per_s", float("inf")),
+            )
+            if line.pending > 300 * (throughput - params["arrivals_per_s"]):
+                return "The current backlog exceeds the verified recovery window. Investigate again."
+    return None
+
+
 @router.get("/api/plans/{plan_id}")
 def read_plan(
     plan_id: str,
@@ -564,7 +648,11 @@ def read_plan(
     if pkg is None:
         return job_status(db_path, plan_id)
     response.headers["Cache-Control"] = "no-store"
-    return _export_envelope(pkg)
+    return _export_envelope(pkg) | {
+        "approval_hold": review_hold(
+            run_record(db_path, pkg["incident_id"]), pkg["package"]
+        )
+    }
 
 
 @router.get("/api/plans/{plan_id}/events/{after}")
@@ -628,6 +716,7 @@ def create_decision(
             constraints=body.constraints,
             expected_version=body.version,
             current_digest=_report_sha256(run),
+            approval_guard=lambda: review_hold(run, pkg["package"]),
         )
     except NotFoundError as exc:
         raise HTTPException(404, str(exc)) from exc
@@ -650,7 +739,12 @@ def export_plan_json(
     if pkg is None:
         raise HTTPException(404, "Plan not found.")
     return JSONResponse(
-        content=_export_envelope(pkg),
+        content=_export_envelope(pkg)
+        | {
+            "approval_hold": review_hold(
+                run_record(db_path, pkg["incident_id"]), pkg["package"]
+            )
+        },
         headers={
             "Content-Disposition": f'attachment; filename="{filename}"',
             "Cache-Control": "no-store",
@@ -669,7 +763,16 @@ def export_plan_markdown(
     if pkg is None:
         raise HTTPException(404, "Plan not found.")
     return PlainTextResponse(
-        content=_render_markdown(pkg),
+        content=(
+            "**Review hold** · " + hold + "\n\n"
+            if (
+                hold := review_hold(
+                    run_record(db_path, pkg["incident_id"]), pkg["package"]
+                )
+            )
+            else ""
+        )
+        + _render_markdown(pkg),
         media_type="text/markdown; charset=utf-8",
         headers={
             "Content-Disposition": f'attachment; filename="{filename}"',

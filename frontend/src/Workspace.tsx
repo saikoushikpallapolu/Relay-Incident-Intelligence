@@ -302,6 +302,7 @@ async function request<T>(path: string, body?: unknown): Promise<T> {
         }
       : {},
   )
+  if(res.status===429&&res.headers.has('Retry-After'))throw Error('All investigation slots are occupied. Retry in '+res.headers.get('Retry-After')+' seconds.')
   if (!res.ok)
     throw Error(
       (await res.json().catch(() => ({}))).detail ||
@@ -412,19 +413,24 @@ function Flow({ r }: { r: Result }) {
   )
 }
 function RunView({
+  recovery,
   r,
   config,
   review,
   busy,
 }: {
+  recovery:boolean
   r: Result
   config: Setup
   review: (s: string) => void
   busy: boolean
 }) {
-  const [tab, setTab] = useState('Diagnosis'),
+  const [tab, setTab] = useState(recovery?'Remediation':'Diagnosis'),
     [filter, setFilter] = useState(''),
     [eid, setId] = useState('')
+  const drawer=useRef<HTMLDialogElement>(null)
+  const observation=r.evidence.find(e=>e.id===eid)
+  const inspect=(id:string)=>{setId(id);drawer.current?.showModal()}
   const jump = (id: string) => {
     setId(id)
     setFilter('')
@@ -556,7 +562,14 @@ function RunView({
             .filter((v) => v.method === 'fresh_context_adversarial_review')}
         />
       )}
-      {tab === 'Remediation' && <Approval key={r.id} incident={r.id} jump={jump} />}
+      {tab === 'Remediation' && <Approval live={r.source==='Live simulation'} key={r.id} incident={r.id} jump={inspect} />}
+      <dialog ref={drawer} className="card evidencePeek">
+        <button className="outline" onClick={()=>drawer.current?.close()}>Back to proposal</button>
+        {observation&&<><h3>{observation.id} · {observation.label}</h3>
+        <p>{observation.component} · {clock(observation.event_time)} · {observation.source_ref}</p>
+        <p>{observation.freshness} · {observation.coverage} coverage</p>
+        <pre>{JSON.stringify(observation.redacted_value,null,2)}</pre></>}
+      </dialog>
       {tab === 'Timeline' && (
         <div className="layout">
           <section className="card chronology">
@@ -916,6 +929,7 @@ function RunView({
 }
 
 export default function Workspace() {
+  const [recovery,setRecovery]=useState(false)
   const guide = useRef<HTMLDialogElement>(null)
   const [book, chooseBook] = useState<Book>()
   const example = book ? exampleFor(book) : ''
@@ -964,6 +978,7 @@ export default function Workspace() {
     work: () => Promise<Result>,
     message: string,
     review = false,
+    options = false,
   ) {
     if (busy) return
     setBusy(message)
@@ -972,6 +987,7 @@ export default function Workspace() {
       const item = await work()
       setRun(item)
       if (!review) {
+        setRecovery(options)
         setPage('Investigation')
         setRuns((old) =>
           old.find((x) => x.id === item.id)
@@ -1075,14 +1091,14 @@ export default function Workspace() {
             <Live
               preset={preset}
               hubs={config.hubs}
-              show={(id) =>
-                perform(() => request('runs/' + id), 'Loading report…')
+              show={(id,options) =>
+                perform(() => request('runs/' + id), 'Loading report…',false,options)
               }
             />
           </div>
         )}
         {config && page === 'Investigation' && run && (
-          <RunView
+          <RunView recovery={recovery}
             key={run.id}
             config={config}
             r={run}
@@ -1421,8 +1437,11 @@ export default function Workspace() {
                 perform(async () => {
                   if (f.size > 256000)
                     throw Error('Select a JSON file under 256 KB.')
-                  return request('investigate', JSON.parse(await f.text()))
-                }, 'Checking snapshot…')
+                  const data=JSON.parse(await f.text())
+                  if(data?.version===2&&data.mapping&&Array.isArray(data.records))return request('ingest',data)
+                  if(data?.alert&&data.observations)return request('investigate',data)
+                  throw Error('Choose a version 2 snapshot with mapping and records, or a bundle with alert and observations.')
+                }, 'Checking snapshot and preparing a recovery plan…')
               }}
             />
             <button

@@ -90,12 +90,11 @@ def test_scope_and_replay():
     assert p["candidates"][1]["replay"]["candidate"]["peak_overload_per_s"] == 16
     assert p["candidates"][1]["replay"]["fixture_hash"] == p["replay"]["fixture_hash"]
     assert result["package_sha256"] in md and "quota-paced" in md
-    assert (
-        json.loads(
-            md.split("## Frozen package JSON")[1].split("_Recording an approval")[0]
-        )
-        == p
-    )
+    encoded = json.dumps(p, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    assert hashlib.sha256(encoded.encode()).hexdigest() == result["package_sha256"]
+    assert "Seconds to clear · 150.00" in md
+    assert "Peak excess scans/s · 16.00" in md
+    assert "matching JSON download" in md
     assert [v["detail"] for v in events if v["event_type"] == "planning_visit"] == p[
         "trace"
     ]

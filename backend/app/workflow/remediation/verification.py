@@ -1,10 +1,12 @@
-"""Independent checks for the two bounded, replayable action families."""
+"""Reconstruct scoped replay inputs and test a second load before review."""
 
 import math
 import time
 from datetime import UTC, datetime
 
 from ..replay import compare
+from ..replay.shipment import shipment
+from .catalog import CATALOG
 from .planning import GATES, PROOF, scoped_evidence
 from .safety import Assessment, Check, evidence_deadline, exposure, risk
 
@@ -13,11 +15,7 @@ def _verify_replay(run, proposal, challenge_result, deadline=math.inf):
     verdict = dict.fromkeys(GATES, "unknown")
     cause = proposal.get("cause")
     proofs = [p for p in run.get("proofs", []) if p["report"].get("root_cause")]
-    if (
-        len(proofs) != 1
-        or proofs[0]["key"] != cause
-        or cause not in ("quota", "schema")
-    ):
+    if len(proofs) != 1 or proofs[0]["key"] != cause or cause not in CATALOG:
         return verdict
     proof = proofs[0]
     evidence = scoped_evidence(run)
@@ -27,7 +25,12 @@ def _verify_replay(run, proposal, challenge_result, deadline=math.inf):
         or refs != proposal.get("evidence_ids")
         or not set(refs) <= evidence.keys()
         or proposal.get("incident_id") != run["id"]
-        or proposal.get("blockers")
+        or (
+            proposal.get("blockers")
+            and not (proposal.get("replay") or {})
+            .get("fixture", "")
+            .startswith("shipment-")
+        )
         or any(proof["report"]["proof_gates"].get(k) != "PASS" for k in PROOF)
     ):
         return verdict
@@ -63,6 +66,58 @@ def _verify_replay(run, proposal, challenge_result, deadline=math.inf):
     ):
         return verdict
     facts = {evidence[i]["provenance"]["tool_name"]: evidence[i] for i in refs}
+    if replay.get("fixture", "").startswith("shipment-"):
+        if (
+            run.get("source") not in ("Simulation", "Live simulation")
+            or cause == "quota"
+            or deadline <= time.monotonic()
+        ):
+            return verdict
+        rule = CATALOG[cause]
+        row = next(
+            (r for r in facts.values() if rule.field in r["redacted_value"]), None
+        )
+        if (
+            not row
+            or row["component"] != component
+            or proposal["action"] != rule.action
+            or proposal["candidate_id"] != cause
+            or set(constraints).intersection(rule.incompatible)
+        ):
+            return verdict
+        values = row["redacted_value"]
+        if proposal["parameters"] != {
+            k: v for k, v in values.items() if type(v) in (int, float)
+        }:
+            return verdict
+        if any(
+            proposal[k] != getattr(rule, k)
+            for k in ("validation", "risk", "rollback", "prerequisite")
+        ):
+            return verdict
+        if (
+            cause in ("schema", "pipeline", "quality")
+            and proposal["change"] != rule.change
+        ):
+            return verdict
+        rebuilt = shipment(cause, cause, values, run["affected_updates"]).model_dump(
+            mode="json"
+        )
+        if rebuilt != replay or rebuilt["result"] != "passed":
+            verdict["replay"] = "fail"
+            return verdict
+        challenge_result.update(
+            shipment(cause, cause, values, run["affected_updates"], True).model_dump(
+                mode="json"
+            )
+        )
+        verdict["replay"] = "pass"
+        verdict["risk"] = "pass" if challenge_result["result"] == "passed" else "fail"
+        if cause in ("schema", "pipeline", "quality"):
+            verdict.update(evidence="pass", rollback="pass")
+        return verdict
+    if cause not in ("quota", "schema"):
+        return verdict
     if cause == "quota":
         if "fixed_quota" in constraints or proposal["action"] != "pace_queue":
             return verdict
@@ -338,6 +393,8 @@ def assess_candidate(run, proposal, *, now=None, deadline=math.inf):
         prior = (
             {"quota_per_s": params["current_per_s"]}
             if proposal["cause"] == "quota"
+            else {"fixture": replay["fixture"], "observed": params}
+            if replay["fixture"].startswith("shipment-")
             else {
                 key: run["baseline"].get(key)
                 for key in ("revision", "rows", "total_cents")

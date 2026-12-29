@@ -13,14 +13,17 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from typing import Literal, TypedDict
+from contextvars import ContextVar
 
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..replay.shipment import shipment
 from ..replay import Load, ReplayRequest, ReplayResult, compare
 from .catalog import CATALOG
 from .safety import Assessment, assessment_rank
 
+live_visits = ContextVar("live_visits", default=None)
 POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="relay-proposals")
 GATES = {"evidence", "impact", "risk", "rollback", "replay"}
 PROOF = (
@@ -113,6 +116,7 @@ class Package(Contract):
     rollback: str
     remediation_writes: Literal[0] = 0
     safety_audit: dict[str, list[str]] = Field(default_factory=dict)
+    combined_replay: dict | None = None
     prior_objections: list[dict] = Field(default_factory=list)
 
 
@@ -204,6 +208,8 @@ class Planning:
         self.sequence = []
         self.options = []
         self.replays = {}
+        self.experiments = {}
+        self.combined = None
         self.trace = []
         self.closure = False
         self.replans = 0
@@ -245,6 +251,24 @@ class Planning:
                 next_action=next_action,
             )
         )
+
+        sink = live_visits.get()
+        if sink is not None:
+            visit = self.trace[-1]
+            sink.append(
+                visit.model_dump(
+                    mode="json",
+                    include={
+                        "node",
+                        "result",
+                        "check",
+                        "candidate_id",
+                        "duration_ms",
+                        "reason",
+                        "evidence_ids",
+                    },
+                )
+            )
 
     async def eligible(self):
         start = time.monotonic()
@@ -454,7 +478,11 @@ class Planning:
             load=load,
             quota=target,
         )
-        if len(self.proofs) == 1 and capacity > rate and target / (1 + retries) > rate:
+        if (
+            (len(self.proofs) == 1 or set(self.proofs) == {"quota", "schema"})
+            and capacity > rate
+            and target / (1 + retries) > rate
+        ):
             # Reserve a quarter of spare throughput for demand variation.
             pace = rate + 0.75 * (min(capacity, target / (1 + retries)) - rate)
             paced = self.add(
@@ -523,10 +551,18 @@ class Planning:
                     opt.change = f"Review restoring {facts['workers_before']:g} workers from {facts['workers_after']:g}."
                 if key == "code" and facts.get("version_before"):
                     opt.change = f"Compare deployed release {facts['version_after']:g} with release {facts['version_before']:g} before reverting."
-                opt.blockers.append(
-                    "No equivalent isolated replay registered for this component."
-                )
-                self.requests.append(rule.prerequisite)
+                if self.run.get("source") in ("Simulation", "Live simulation"):
+                    self.experiments[opt.candidate_id] = facts
+                    if key not in ("quality", "pipeline", "schema"):
+                        opt.blockers.append(
+                            "Fixture only. Confirm " + rule.prerequisite.lower() + "."
+                        )
+                        self.requests.append(rule.prerequisite)
+                else:
+                    opt.blockers.append(
+                        "No equivalent isolated replay registered for this component."
+                    )
+                    self.requests.append(rule.prerequisite)
                 if len(self.proofs) == 1 and key in (
                     "capacity",
                     "quality",
@@ -708,6 +744,25 @@ class Planning:
             start = time.monotonic()
             req = self.replays.get(opt.candidate_id)
             if (
+                opt.candidate_id in self.experiments
+                and self.deadline > start
+                and not any("protected" in s or "prohibits" in s for s in opt.blockers)
+            ):
+                try:
+                    opt.replay = shipment(
+                        opt.cause,
+                        opt.candidate_id,
+                        self.experiments[opt.candidate_id],
+                        self.run["affected_updates"],
+                    )
+                    opt.assumptions = opt.replay.limitations
+                    if opt.replay.result != "passed":
+                        opt.blockers.append(opt.replay.reason)
+                except (TypeError, KeyError, ValueError, OverflowError):
+                    opt.blockers.append(
+                        "Incomplete fixture inputs. Recheck the source."
+                    )
+            elif (
                 req
                 and self.deadline > start
                 and not any("protected" in s or "prohibits" in s for s in opt.blockers)
@@ -734,6 +789,69 @@ class Planning:
                 "verify",
                 opt,
             )
+
+        if set(self.proofs) == {"quota", "schema"} and not self.combined:
+            schema = next(
+                (
+                    o
+                    for o in self.options
+                    if o.cause == "schema" and o.replay and o.replay.result == "passed"
+                ),
+                None,
+            )
+            paced = next(
+                (
+                    o
+                    for o in self.options
+                    if o.cause == "quota"
+                    and o.parameters.get("admission_per_s")
+                    and o.replay
+                ),
+                None,
+            )
+            if schema and paced and self.deadline > time.monotonic():
+                start = time.monotonic()
+                request = self.replays[paced.candidate_id]
+                # Same arrivals and worker capacity, but hold admission until the contract check finishes.
+                trials = []
+                for delay in (10, 30):
+                    r = request.model_copy(
+                        update={
+                            "load": request.load.model_copy(
+                                update={
+                                    "arrivals": request.load.arrivals,
+                                    "initial_backlog": request.load.initial_backlog
+                                    + delay * request.load.arrivals,
+                                    "duration_s": 300 - delay,
+                                }
+                            )
+                        }
+                    )
+                    measured = await asyncio.to_thread(compare, r)
+                    trials.append(
+                        dict(
+                            delay_s=delay,
+                            result=measured.result,
+                            metrics=measured.candidate,
+                            fixture_hash=measured.fixture_hash,
+                        )
+                    )
+                self.combined = dict(
+                    trials=trials,
+                    contract=schema.candidate_id,
+                    queue=paced.candidate_id,
+                )
+                self.log(
+                    "combined",
+                    start,
+                    "Restore the field before releasing queued scans",
+                    "modeled",
+                    "Tested 10 and 30 second contract holds. Separate synthetic fixtures cannot prove an atomic rollback.",
+                    "verify",
+                )
+                self.sequence.append(
+                    "Joint rollback and deployment order still need operator verification."
+                )
 
     async def verify(self):
         from .verification import assess_candidate, verify_candidate
@@ -959,7 +1077,9 @@ class Planning:
             "blocked": "No candidate is cleared for approval.",
         }[status]
         if best:
-            summary += " " + best.change + " " + " ".join(best.blockers)
+            summary += (
+                " " + best.change + (" " + best.blockers[0] if best.blockers else "")
+            )
         if len(self.proofs) > 1:
             summary = (
                 "Combined review blocked. Resolve all causes before any change. "
@@ -1020,6 +1140,7 @@ class Planning:
             trace=self.trace,
             usage=self.usage,
             verified_by_server=approved,
+            combined_replay=self.combined,
             prior_objections=self.resolve_prior_objections(),
             safety_audit={
                 "unsupported_citations": self.safety_codes(

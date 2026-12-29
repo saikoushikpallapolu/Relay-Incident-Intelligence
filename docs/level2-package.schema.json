@@ -842,6 +842,19 @@
       "title": "Safety Audit",
       "type": "object"
     },
+    "combined_replay": {
+      "anyOf": [
+        {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Combined Replay"
+    },
     "prior_objections": {
       "items": {
         "additionalProperties": true,

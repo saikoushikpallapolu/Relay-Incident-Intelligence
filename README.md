@@ -13,10 +13,14 @@ A tracking page can be stale while a shipment is still moving. Relay follows the
 Use this branch locally with Python 3.13 and Node 22.21+ or 24. The hosted links below currently serve Level 01. Start with `./run.sh` on macOS or Linux and open [localhost:8080](http://127.0.0.1:8080). Windows users can run `.\run.ps1`.
 
 1. Select **Local** in **Live flow** and simulate a quota reduction. Wait for **View report**. Inspect a cited observation and the timeline.
-2. Open **Remediation**. Compare the unpaced quota change against paced admission. Expand the risk, impact, validation and rollback checks. Download the JSON and Markdown packages before deciding.
+2. Open **Compare recovery options** in Live flow or **Remediation** in the report. Drag the timeline to compare the same second across options. Open **Try a different processing speed** and compare 30 with 48 scans per second for the live quota example. This exploratory replay never changes the proposal. Inspect the recorded steps and toggle observed impact and potential exposure. Expand the risk, impact, validation and rollback checks. Download the JSON and Markdown packages before deciding.
 3. Select **Keep quota fixed** and **Send back for revision**. Version 2 should explain the remaining throughput deficit and lock approval. Reopen version 1 to inspect the original proposal.
 4. Try **Snapshot lab → Run sales analytics demo** for a measured schema failure. Test human approval on the independently checked fixture. Approval only records a decision. Other failure classes with insufficient replay coverage remain blocked.
 5. Choose **Hide quota history** in a fresh quota snapshot to demonstrate an evidence request. Compare against a healthy snapshot and a compound incident.
+
+Upload [the mapped snapshot](docs/level2-snapshot.json) or [the original bundle](docs/example_bundle.json) in Snapshot lab. The mapped example intentionally lacks sufficient proof. Try the combined quota and schema incident to see the cost of waiting for a contract repair before releasing the queue.
+
+The simulator tests changes against synthetic workloads. Review is available for verified queue, sales contract, shipment projection, missed-job and duplicate quarantine experiments. Other experiments show what still needs confirmation. Disputing a diagnosis, requesting more evidence or restoring a live incident prevents approval of the old proposal. The simulator resets a fault after 90 seconds. Use a snapshot for an untimed walkthrough within the 30-minute evidence window.
 
 [Sample package](docs/level2-example/package.md) · [JSON](docs/level2-example/package.json) · [Evidence and diagnosis](docs/level2-example/report.json) · [Planning trace](docs/level2-example/events.json) · [Usage declaration](docs/USAGE_DECLARATION.md)
 

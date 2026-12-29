@@ -357,7 +357,7 @@ function Findings({
               disabled={busy}
               onClick={() => manage('review', { report: report.id, decision })}
             >
-              {decision === 'Approved' ? 'Approve recommendation' : 'Reject'}
+              {decision === 'Approved' ? 'Acknowledge alert' : 'Dispute alert'}
             </button>
           ))}
         </div>
@@ -383,12 +383,15 @@ function Findings({
 }
 
 const hosted = import.meta.env.VITE_RELAY_API === 'same-origin'
+import Approval from './Approval'
 export default function DemoDashboard({
+  planToken,
   m,
   error,
   manage,
   busy,
 }: {
+  planToken?:string
   m: Monitor
   error: string
   manage?: Manage
@@ -599,6 +602,9 @@ export default function DemoDashboard({
               {tab === 1 ? 'Latest incident' : 'Selected incident'}
             </span>
             <Findings report={report} manage={manage} busy={busy} />
+            {planToken&&<details key={report.id}><summary>Remediation · inspect evidence requirements</summary>
+            <p>A stale timestamp alone cannot prove why publication stopped. Relay needs independent evidence before recommending a change.</p>
+            <Approval token={planToken} incident={report.id} jump={()=>view(1)}/></details>}
           </div>
         )}
         {tab === 1 && !report && (

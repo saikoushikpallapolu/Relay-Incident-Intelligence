@@ -1,3 +1,4 @@
+import {Trace} from './Recovery'
 import { nowChecking } from './investigationStatus'
 import InvestigationMap, { type Read } from './InvestigationMap'
 import { Responses, type Visit, type Review } from './AgentFlow'
@@ -26,6 +27,7 @@ import {
 } from 'lucide-react'
 import './live.css'
 type Line = {
+  recovery_steps?:{node:string;reason:string;result:string;duration_ms:number}[]
   execution?: Visit[]
   reviews?: Review[]
   requested_model?: boolean
@@ -79,7 +81,7 @@ function formatDetail(text: string): string {
 type Props = {
   preset?: { fault: string }
   hubs: Record<string, string>
-  show: (id: string) => void
+  show: (id: string, recovery?:boolean) => void
 }
 type Tone = 'ok' | 'origin' | 'error' | 'suspect' | 'risk' | 'idle'
 type NodeInfo = {
@@ -600,6 +602,11 @@ export default function Live({ hubs, show, preset }: Props) {
           Investigation map
         </button>
       </div>
+      {s.recovery_steps?.length ? <div className="card reviewGrid liveRecovery">
+          <div className="line"><b>{s.id?'Recovery analysis recorded':'Testing recovery options…'}</b>
+          {s.id&&<button className="primary" onClick={()=>show(s.id!,true)}>{s.causes.length?'Compare recovery options':'See what evidence is missing'} <ArrowRight/></button>}</div>
+          <details><summary>Recovery workflow · {s.recovery_steps.length} steps</summary><Trace key={s.id} steps={s.recovery_steps}/></details>
+        </div>:null}
       <div className="livegrid">
         <div>
           {agent ? (
@@ -787,6 +794,7 @@ export default function Live({ hubs, show, preset }: Props) {
             View report <ArrowRight />
           </span>
         </button>
+
       )}
       <section className="card activity">
         <div className="line">

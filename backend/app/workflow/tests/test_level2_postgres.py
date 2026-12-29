@@ -47,12 +47,26 @@ def test_private_storage(tmp_path, monkeypatch):
                 decision = dict(
                     version=1,
                     action="reject",
+                    comment="Need a fresh baseline",
                     expected_sha256=p["package_sha256"],
                     idempotency_key="decision-01",
                 )
                 assert client.post(url + "/decisions", json=decision).status_code == 201
                 assert client.post(url + "/decisions", json=decision).status_code == 201
+                disputed = client.post(
+                    "/api/simulate", json={"scenario": "quota"}
+                ).json()
+                assert (
+                    client.post(
+                        "/api/runs/" + disputed["id"] + "/review",
+                        json={"decision": "reject"},
+                    ).status_code
+                    == 200
+                )
                 (tmp_path / ("a" * 32 + ".sqlite")).unlink()
+                assert client.get(disputed["planning"]["status_url"]).json()[
+                    "approval_hold"
+                ]
                 assert client.get(url).json()["review_state"] == "rejected"
                 server.visitor.set("b" * 32)
                 assert client.get(url).status_code == 404
