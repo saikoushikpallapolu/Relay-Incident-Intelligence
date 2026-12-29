@@ -105,6 +105,23 @@
       "title": "Assessment",
       "type": "object"
     },
+    "BoundaryProbe": {
+      "properties": {
+        "lost_capacity_per_s": {
+          "title": "Lost Capacity Per S",
+          "type": "number"
+        },
+        "outcome": {
+          "$ref": "#/$defs/Trial"
+        }
+      },
+      "required": [
+        "lost_capacity_per_s",
+        "outcome"
+      ],
+      "title": "BoundaryProbe",
+      "type": "object"
+    },
     "Check": {
       "properties": {
         "verdict": {
@@ -598,6 +615,228 @@
       "title": "ReplayResult",
       "type": "object"
     },
+    "StressCase": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "duration_s": {
+          "title": "Duration S",
+          "type": "integer"
+        },
+        "added_arrivals_per_s": {
+          "default": 0,
+          "title": "Added Arrivals Per S",
+          "type": "number"
+        },
+        "lost_capacity_per_s": {
+          "default": 0,
+          "title": "Lost Capacity Per S",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "duration_s"
+      ],
+      "title": "StressCase",
+      "type": "object"
+    },
+    "StressOption": {
+      "properties": {
+        "candidate_id": {
+          "title": "Candidate Id",
+          "type": "string"
+        },
+        "trials": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Trial"
+          },
+          "title": "Trials",
+          "type": "object"
+        },
+        "probes": {
+          "items": {
+            "$ref": "#/$defs/BoundaryProbe"
+          },
+          "title": "Probes",
+          "type": "array"
+        },
+        "worst_regret_s": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Worst Regret S"
+        },
+        "blocked_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Blocked By"
+        }
+      },
+      "required": [
+        "candidate_id",
+        "trials"
+      ],
+      "title": "StressOption",
+      "type": "object"
+    },
+    "StressStudy": {
+      "properties": {
+        "policy": {
+          "default": "queue-resilience-v1",
+          "title": "Policy",
+          "type": "string"
+        },
+        "window_s": {
+          "title": "Window S",
+          "type": "integer"
+        },
+        "cases": {
+          "items": {
+            "$ref": "#/$defs/StressCase"
+          },
+          "title": "Cases",
+          "type": "array"
+        },
+        "options": {
+          "items": {
+            "$ref": "#/$defs/StressOption"
+          },
+          "title": "Options",
+          "type": "array"
+        },
+        "regret_baseline_s": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Regret Baseline S",
+          "type": "object"
+        },
+        "eligible_count": {
+          "title": "Eligible Count",
+          "type": "integer"
+        },
+        "complete": {
+          "title": "Complete",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "window_s",
+        "cases",
+        "options",
+        "regret_baseline_s",
+        "eligible_count",
+        "complete"
+      ],
+      "title": "StressStudy",
+      "type": "object"
+    },
+    "Trial": {
+      "properties": {
+        "status": {
+          "enum": [
+            "passed",
+            "failed",
+            "unavailable"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "drain_s": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Drain S"
+        },
+        "backlog": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Backlog"
+        },
+        "overload_per_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Overload Per S"
+        },
+        "failed_checks": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Failed Checks",
+          "type": "array"
+        },
+        "fixture_hash": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fixture Hash"
+        },
+        "input_hash": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Input Hash"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "title": "Trial",
+      "type": "object"
+    },
     "Visit": {
       "additionalProperties": false,
       "properties": {
@@ -854,6 +1093,17 @@
       ],
       "default": null,
       "title": "Combined Replay"
+    },
+    "stress_study": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/StressStudy"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "prior_objections": {
       "items": {

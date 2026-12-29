@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import Approval from './Approval'
 
@@ -319,33 +319,17 @@ it('shows exact post-approval notice and keys decisions by decision_id without w
   expect(errorSpy.mock.calls.flat().join(' ')).not.toMatch(/same key/i)
 })
 
-it('shows Validation, Rollback, Risk and Impact panel only when a candidate is selected', async () => {
-  const withSelected = makePlan({ status: 'ready' })
-  mockFetch((url) => {
-    if (url.endsWith(`/runs/${INC}/plans`)) return { body: { versions: [withSelected] } }
-    return { body: withSelected }
-  })
+it('keeps validation and rollback available in a closed technical section', async () => {
+  const plan = makePlan()
+  mockFetch(url => ({body: url.endsWith('/plans') ? {versions:[plan]} : plan}))
   render(<Approval incident={INC} jump={vi.fn()} />)
-  const panel = await screen.findByRole('region', { name: 'Selected candidate summary' })
-  expect(panel).toHaveTextContent('Validation (success criteria)')
-  expect(panel).toHaveTextContent('Check 429 rate and backlog.')
-  expect(panel).toHaveTextContent('Rollback')
-  expect(panel).toHaveTextContent('Restore previous limiter.')
-  expect(panel).toHaveTextContent('Risk')
-  expect(panel).toHaveTextContent('Low residual headroom risk.')
-  expect(panel).toHaveTextContent('Impact')
-  expect(panel).toHaveTextContent('Clears 900 backlog in 150s.')
-  cleanup()
-
-  const withoutSelected = makePlan({ status: 'ready' })
-  withoutSelected.package.selected_candidate_id = null
-  mockFetch((url) => {
-    if (url.endsWith(`/runs/${INC}/plans`)) return { body: { versions: [withoutSelected] } }
-    return { body: withoutSelected }
-  })
-  render(<Approval incident={INC} jump={vi.fn()} />)
-  await screen.findByText(withoutSelected.package.summary)
-  expect(screen.queryByRole('region', { name: 'Selected candidate summary' })).toBeNull()
+  const summary = await screen.findByText('Technical details, evidence and rollback')
+  expect(summary.closest('details')).not.toHaveAttribute('open')
+  summary.closest('details')!.open = true
+  const fields = screen.getByText('Risk, impact and recovery').closest('details')!
+  fields.open = true
+  expect(screen.getByText('Restore previous limiter.', {exact:false})).toBeVisible()
+  expect(screen.getByText('Check 429 rate and backlog.', {exact:false})).toBeVisible()
 })
 
 it('shows withheld block with unique blockers for blocked and evidence_requests for needs_evidence, hidden for ready and closed', async () => {
@@ -393,63 +377,27 @@ it('shows withheld block with unique blockers for blocked and evidence_requests 
   }
 })
 
-it('renders candidate comparison table for 3 candidates, marks selected, shows blocked reason, and handles missing replay', async () => {
-  const plan = makePlan({ status: 'ready' })
+it('uses one shared-scale capacity comparison for compatible queue replays', async () => {
+  const plan = makePlan()
   const base = plan.package.candidates[0]
-  plan.package.candidates = [
-    {
-      ...base,
-      candidate_id: 'quota-paced',
-      replay: { result: 'passed', reason: 'Drains in 150s', candidate: { final_backlog: 0, drain_seconds: 150 } },
-      safety: {
-        ...base.safety!,
-        checks: {
-          safety: { verdict: 'pass', code: 'OK', explanation: 'Headroom ok', evidence_ids: [] },
-        },
-      },
-    },
-    {
-      ...base,
-      candidate_id: 'quota-restore',
-      blockers: ['Exceeds worker capacity'],
-      replay: { result: 'failed', reason: 'Saturated', candidate: { peak_overload: 16 } },
-    },
-    {
-      ...base,
-      candidate_id: 'backoff-only',
-      blockers: ['Throughput deficit'],
-      replay: null,
-    },
-  ]
-  mockFetch((url) => {
-    if (url.endsWith(`/runs/${INC}/plans`)) return { body: { versions: [plan] } }
-    return { body: plan }
-  })
-
+  const baseline = {series:[[0,900],[300,3000]]}
+  const replay = {fixture_hash:'same-load', window:'300 seconds', baseline, reason:'Fixture'}
+  const quotaPaced = {...base, verified:true, parameters:{worker_capacity_per_s:32,admission_per_s:30,quota_per_s:48},
+    replay:{...replay,result:'passed',candidate:{series:[[0,900],[300,0]],backlog:0,min_headroom_per_s:2,drain_s:150}}}
+  const quotaRestore = {...base, candidate_id:'quota-restore', verified:false, parameters:{worker_capacity_per_s:32,quota_per_s:48},
+    replay:{...replay,result:'failed',candidate:{series:[[0,900],[300,0]],backlog:0,min_headroom_per_s:-16,drain_s:113}}}
+  const withOptions = {...plan,package:{...plan.package,candidates:[quotaPaced,quotaRestore]}}
+  mockFetch(url => ({body: url.endsWith('/plans') ? {versions:[withOptions]} : withOptions}))
   render(<Approval incident={INC} jump={vi.fn()} />)
-  const region = await screen.findByRole('region', { name: 'Candidate comparison' })
-  const headers = Array.from(region.querySelectorAll('thead th'))
-  expect(headers).toHaveLength(4) // Field + 3 candidates
-  expect(headers[1]).toHaveTextContent('Selected')
-  expect(headers[2]).not.toHaveTextContent('Selected')
-  expect(headers[3]).not.toHaveTextContent('Selected')
-  expect(region).toHaveTextContent('final backlog: 0')
-  expect(region).toHaveTextContent('drain seconds: 150')
-  expect(region).toHaveTextContent('safety: pass')
-  expect(region).toHaveTextContent('Exceeds worker capacity')
-  expect(region).toHaveTextContent('Unavailable')
-})
-
-it('hides candidate comparison table when only a single candidate exists', async () => {
-  const single = makePlan({ status: 'ready' })
-  mockFetch((url) => {
-    if (url.endsWith(`/runs/${INC}/plans`)) return { body: { versions: [single] } }
-    return { body: single }
-  })
-
-  render(<Approval incident={INC} jump={vi.fn()} />)
-  await screen.findByText(single.package.summary)
-  expect(screen.queryByRole('region', { name: 'Candidate comparison' })).toBeNull()
+  const options = await screen.findByRole('group',{name:'Recovery options'})
+  expect(options).toHaveTextContent('Worker limit · 32 records/sec')
+  expect(options).toHaveTextContent('2 records/sec spare capacity')
+  expect(options).toHaveTextContent('16 records/sec over capacity')
+  expect(options).toHaveTextContent('113 sec to clear')
+  expect(options.querySelectorAll('.capacityTrack')).toHaveLength(2)
+  expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button',{name:/Immediate release/}))
+  expect(screen.getByRole('button',{name:/Immediate release/})).toHaveAttribute('aria-pressed','true')
 })
 
 it('jumps to evidence IDs, points export links to json/md routes, and renders script text literally', async () => {
@@ -468,7 +416,9 @@ it('jumps to evidence IDs, points export links to json/md routes, and renders sc
   const jump = vi.fn()
   const { container } = render(<Approval incident={INC} jump={jump} />)
   expect(await screen.findByText(xssSummary)).toBeVisible()
-  expect(screen.getByText(xssBlocker)).toBeVisible()
+  const technical = screen.getByText('Technical details, evidence and rollback').closest('details')!
+  technical.open = true
+  expect(within(technical).getByText(xssBlocker,{exact:true})).toBeVisible()
   expect(container.querySelector('script')).toBeNull()
 
   fireEvent.click(screen.getByRole('button', { name: 'E05' }))

@@ -1,4 +1,5 @@
 import {
+  ArrowRight,
   CircleCheck,
   CircleHelp,
   CircleX,
@@ -7,7 +8,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Journey, Recovery } from './Recovery'
-import Compare from './Compare'
+import type { QueueStressStudy } from './QueueStress'
 import './approval.css'
 
 type Version = {
@@ -90,10 +91,11 @@ export type Plan = Version & {
   package_sha256: string
   decisions: Decision[]
   package?: {
+    stress_study?: QueueStressStudy | null
     combined_replay?: {
       trials: { delay_s: number; result: string; metrics?: Metrics }[]
     }
-    diagnoses?: { confidence: string; path: string[] }[]
+    diagnoses?: { cause?: string; confidence: string; path: string[] }[]
     prior_objections?: {
       candidate_id: string
       gate: string
@@ -337,6 +339,14 @@ export default function Approval({
       : plan.status === 'needs_evidence'
         ? p.evidence_requests
         : []
+  const fixedQuotaReplay = p.constraints.includes('fixed_quota')
+    ? p.candidates.find(
+        (c) =>
+          c.candidate_id === 'quota-hold' &&
+          Number(c.replay?.candidate?.backlog) > 0,
+      )
+    : undefined
+  const diagnosis = p.diagnoses?.[0]
   const revise = async () => {
     await api(route, { parent_plan_id: plan.plan_id })
     retry()
@@ -376,33 +386,6 @@ export default function Approval({
     })
   return (
     <div className="reviewGrid">
-      <nav aria-label="Incident progress" className="incidentProgress">
-        <span>Incident detected</span>
-        <span>
-          {p.diagnoses?.length
-            ? 'Cause supported'
-            : plan.status === 'closed'
-              ? 'False alarm'
-              : 'Evidence needed'}
-        </span>
-        {p.candidates.length > 0 && (
-          <span>
-            {p.candidates.length}{' '}
-            {p.candidates.length === 1 ? 'option' : 'options'}
-          </span>
-        )}
-        {p.candidates.some((c) => c.replay) && (
-          <span>{p.candidates.filter((c) => c.replay).length} simulated</span>
-        )}
-        <a href="#human-review">
-          {pending
-            ? ready
-              ? 'Review proposal'
-              : 'See why approval is locked'
-            : label(plan.review_state)}{' '}
-          ↓
-        </a>
-      </nav>
       <section className="card">
         <div className="line">
           <span className="kicker">Remediation · Version {plan.version}</span>
@@ -426,13 +409,22 @@ export default function Approval({
           </select>
         </div>
         <h2>{heading}</h2>
-        {p.diagnoses?.length ? (
-          <small>
-            Diagnosis confidence ·{' '}
-            {p.diagnoses.map((d) => label(d.confidence)).join(' / ')} · Change
-            review · {label(plan.status)}
-          </small>
-        ) : null}
+        {diagnosis?.cause && (
+          <section className="recoveryStory" aria-label="What went wrong">
+            <h3>What went wrong</h3>
+            <p>{diagnosis.cause}</p>
+            {diagnosis.path.length > 0 && (
+              <ol aria-label="Affected system path">
+                {diagnosis.path.map((node, index) => (
+                  <li key={node + index}>
+                    {index > 0 && <ArrowRight aria-hidden="true" size={15} />}
+                    <span>{node.replaceAll('-', ' ')}</span>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
+        )}
         {old?.package && old.plan_id === plan.parent_plan_id && (
           <div className="choiceGrid revision">
             {[old, plan].map((v) => (
@@ -465,231 +457,220 @@ export default function Approval({
           </details>
         )}
         <p>
-          {plan.approval_hold
-            ? p.summary.replace(
-                'Verified proposal awaiting a human decision.',
-                'Proposal at detection time.',
-              )
-            : p.summary}
+          {fixedQuotaReplay
+            ? 'Keeping the current limit means work arrives faster than it can be processed.'
+            : plan.approval_hold
+              ? p.summary.replace(
+                  'Verified proposal awaiting a human decision.',
+                  'Proposal at detection time.',
+                )
+              : p.summary.replace(
+                  /^Verified proposal awaiting a human decision\.\s*/,
+                  '',
+                )}
         </p>
         {p.constraints.length > 0 && (
           <p>
             <b>Reviewer constraints</b> · {p.constraints.map(label).join(', ')}
           </p>
         )}
-        {p.sequence.map((x) => (
-          <p key={x}>{x}</p>
+        {p.sequence.map((step) => (
+          <p key={step}>{step}</p>
         ))}
-        <Recovery key={plan.plan_id} p={p} jump={jump} />
-        <Journey key={'trace' + plan.plan_id} p={p} />
-        {selected && (
-          <section
-            className="selectedRecovery"
-            aria-label="Selected candidate summary"
-          >
-            <h3>
-              Validation, rollback, risk and impact ·{' '}
-              {label(selected.candidate_id)}
-            </h3>
-            <p>
-              <b>Validation (success criteria)</b> · {selected.validation}
-            </p>
-            <p>
-              <b>Rollback</b> · {selected.rollback}
-            </p>
-            <p>
-              <b>Risk</b> · {selected.risk}
-            </p>
-            <p>
-              <b>Impact</b> · {selected.impact}
-            </p>
-          </section>
-        )}
         {(plan.status === 'blocked' || plan.status === 'needs_evidence') && (
           <section
             className="withheldPanel"
             aria-label="Why this is withheld / What would unblock this"
           >
-            <h3>Why this is withheld / What would unblock this</h3>
-            {withheldItems.length > 0 ? (
+            <h3>Why approval is locked</h3>
+            {fixedQuotaReplay ? (
+              <p>
+                {Number(
+                  fixedQuotaReplay.replay?.candidate?.backlog,
+                ).toLocaleString()}{' '}
+                records remain waiting at the end of the simulation. Test a way
+                to reduce incoming work or increase available processing.
+              </p>
+            ) : withheldItems.length > 0 ? (
               <ul>
                 {withheldItems.map((item) => (
                   <li key={item}>{item}</li>
                 ))}
               </ul>
             ) : (
-              <p>No additional details recorded.</p>
+              <p>
+                Review the safety checks for the information needed to proceed.
+              </p>
             )}
           </section>
         )}
-        {p.candidates.length > 1 && (
-          <details open>
-            <summary>Detailed comparison</summary>
-            <Compare
-              candidates={p.candidates}
-              selectedId={p.selected_candidate_id}
-            />
+        <Recovery key={plan.plan_id} p={p} jump={jump} />
+        {pending && (
+          <a className="reviewNext" href="#human-review">
+            {ready ? 'Go to approval' : 'See review options'} ↓
+          </a>
+        )}
+        {(p.candidates.length > 0 || p.trace.length > 0) && (
+          <details className="technicalReview">
+            <summary>Technical details, evidence and rollback</summary>
+            {diagnosis && (
+              <p>Diagnosis confidence · {label(diagnosis.confidence)}</p>
+            )}
+            {p.candidates.map((c) => (
+              <article
+                key={c.candidate_id}
+                className={
+                  p.selected_candidate_id === c.candidate_id ? 'picked' : ''
+                }
+              >
+                <strong>
+                  {c.component} · {label(c.candidate_id)}
+                </strong>
+                <p>{c.change}</p>
+                {c.diff && (
+                  <details>
+                    <summary>
+                      Proposed edit · {c.diff.path} @ {c.diff.revision}
+                    </summary>
+                    <p>{c.diff.rationale}</p>
+                    <pre>
+                      − {c.diff.before}
+                      {'\n'}+ {c.diff.after}
+                      {'\n'}Undo · {c.diff.reverse}
+                    </pre>
+                  </details>
+                )}
+                <div className="actions">
+                  {c.evidence_ids.map((id) => (
+                    <button
+                      key={id}
+                      className="outline"
+                      onClick={() => jump(id)}
+                    >
+                      {id}
+                    </button>
+                  ))}
+                </div>
+                <p>
+                  <b>Isolated replay</b> ·{' '}
+                  {c.replay
+                    ? c.replay.result + ' — ' + c.replay.reason
+                    : 'Unavailable'}
+                </p>
+                {c.safety?.checks.safety?.code ===
+                  'INSUFFICIENT_WORKER_HEADROOM' && (
+                  <p className="hold">
+                    <b>Blocked by worker capacity.</b>{' '}
+                    {c.safety.checks.safety.explanation}
+                  </p>
+                )}
+                {c.blockers
+                  .filter(
+                    (blocker) =>
+                      blocker !== c.replay?.reason &&
+                      !Object.values(c.safety?.checks ?? {}).some((check) =>
+                        blocker.startsWith(check.code + ' · '),
+                      ),
+                  )
+                  .map((blocker, i) => (
+                    <p key={`${blocker}-${i}`} className="hold">
+                      {blocker}
+                    </p>
+                  ))}
+                <details>
+                  <summary>Risk, impact and recovery</summary>
+                  {c.safety && (
+                    <>
+                      <h4>Change safety · {label(c.safety.verdict)}</h4>
+                      {c.safety.valid_until && (
+                        <p>
+                          Review evidence expires{' '}
+                          {new Date(c.safety.valid_until).toLocaleString()}
+                        </p>
+                      )}
+                      {Object.entries(c.safety.checks).map(([gate, check]) => (
+                        <p key={gate}>
+                          <b>
+                            {label(gate)} ·{' '}
+                            {check.code === 'SKIPPED_AFTER_REPLAY_FAILURE'
+                              ? 'Not run'
+                              : label(check.verdict)}
+                          </b>
+                          <br />
+                          {check.explanation} ({check.code})
+                        </p>
+                      ))}
+                      <p>
+                        <b>Observed affected nodes</b> ·{' '}
+                        {c.safety.impact.observed_nodes.join(', ') ||
+                          'No measured impact'}
+                      </p>
+                      {c.safety.impact.potential.map((node) => (
+                        <p key={node.node_id}>
+                          <b>Potential exposure</b> · {node.path.join(' → ')}
+                          {node.evidence_ids.map((id) => (
+                            <button
+                              key={id}
+                              className="outline"
+                              onClick={() => jump(id)}
+                            >
+                              {id}
+                            </button>
+                          ))}
+                        </p>
+                      ))}
+                      {c.safety.impact.leads.length > 0 && (
+                        <p>
+                          {c.safety.impact.leads.length} unverified dependency
+                          leads
+                        </p>
+                      )}
+                      {Object.entries(c.safety.hazards).map(
+                        ([name, hazard]) => (
+                          <p key={name}>
+                            <b>
+                              {label(name)} · {label(hazard.band)} risk
+                            </b>{' '}
+                            · {label(hazard.severity)} severity,{' '}
+                            {label(hazard.likelihood)} likelihood.{' '}
+                            {hazard.explanation}
+                          </p>
+                        ),
+                      )}
+                      <p>
+                        <b>Alternate load</b> ·{' '}
+                        {c.safety.challenge
+                          ? c.safety.challenge.result +
+                            ' · ' +
+                            c.safety.challenge.fixture +
+                            ' · ' +
+                            c.safety.challenge.window
+                          : 'Unavailable'}
+                      </p>
+                      {c.safety.ranking_notes.map((note) => (
+                        <p key={note}>{note}</p>
+                      ))}
+                    </>
+                  )}
+                  {(
+                    [
+                      'prerequisite',
+                      'risk',
+                      'impact',
+                      'validation',
+                      'rollback',
+                    ] as const
+                  ).map((k) => (
+                    <p key={k}>
+                      <b>{k[0].toUpperCase() + k.slice(1)}</b> · {c[k]}
+                    </p>
+                  ))}
+                </details>
+              </article>
+            ))}
+            <Journey key={'trace' + plan.plan_id} p={p} />
           </details>
         )}
-        {p.candidates.map((c) => (
-          <article
-            key={c.candidate_id}
-            className={
-              p.selected_candidate_id === c.candidate_id ? 'picked' : ''
-            }
-          >
-            <strong>
-              {c.component} · {label(c.candidate_id)}
-            </strong>
-            <p>{c.change}</p>
-            {c.diff && (
-              <details>
-                <summary>
-                  Proposed edit · {c.diff.path} @ {c.diff.revision}
-                </summary>
-                <p>{c.diff.rationale}</p>
-                <pre>
-                  − {c.diff.before}
-                  {'\n'}+ {c.diff.after}
-                  {'\n'}Undo · {c.diff.reverse}
-                </pre>
-              </details>
-            )}
-            <div className="actions">
-              {c.evidence_ids.map((id) => (
-                <button key={id} className="outline" onClick={() => jump(id)}>
-                  {id}
-                </button>
-              ))}
-            </div>
-            <p>
-              <b>Isolated replay</b> ·{' '}
-              {c.replay
-                ? c.replay.result + ' — ' + c.replay.reason
-                : 'Unavailable'}
-            </p>
-            {c.safety?.checks.safety?.code ===
-              'INSUFFICIENT_WORKER_HEADROOM' && (
-              <p className="hold">
-                <b>Blocked by worker capacity.</b>{' '}
-                {c.safety.checks.safety.explanation}
-              </p>
-            )}
-            {c.blockers
-              .filter(
-                (blocker) =>
-                  blocker !== c.replay?.reason &&
-                  !Object.values(c.safety?.checks ?? {}).some((check) =>
-                    blocker.startsWith(check.code + ' · '),
-                  ),
-              )
-              .map((blocker, i) => (
-                <p key={`${blocker}-${i}`} className="hold">
-                  {blocker}
-                </p>
-              ))}
-            <details>
-              <summary>Risk, impact and recovery</summary>
-              {c.safety && (
-                <>
-                  <h4>Change safety · {label(c.safety.verdict)}</h4>
-                  {c.safety.valid_until && (
-                    <p>
-                      Review evidence expires{' '}
-                      {new Date(c.safety.valid_until).toLocaleString()}
-                    </p>
-                  )}
-                  {Object.entries(c.safety.checks).map(([gate, check]) => (
-                    <p key={gate}>
-                      <b>
-                        {label(gate)} ·{' '}
-                        {check.code === 'SKIPPED_AFTER_REPLAY_FAILURE'
-                          ? 'Not run'
-                          : label(check.verdict)}
-                      </b>
-                      <br />
-                      {check.explanation} ({check.code})
-                    </p>
-                  ))}
-                  <p>
-                    <b>Observed affected nodes</b> ·{' '}
-                    {c.safety.impact.observed_nodes.join(', ') ||
-                      'No measured impact'}
-                  </p>
-                  {c.safety.impact.potential.map((node) => (
-                    <p key={node.node_id}>
-                      <b>Potential exposure</b> · {node.path.join(' → ')}
-                      {node.evidence_ids.map((id) => (
-                        <button
-                          key={id}
-                          className="outline"
-                          onClick={() => jump(id)}
-                        >
-                          {id}
-                        </button>
-                      ))}
-                    </p>
-                  ))}
-                  {c.safety.impact.leads.length > 0 && (
-                    <p>
-                      {c.safety.impact.leads.length} unverified dependency leads
-                    </p>
-                  )}
-                  {Object.entries(c.safety.hazards).map(([name, hazard]) => (
-                    <p key={name}>
-                      <b>
-                        {label(name)} · {label(hazard.band)} risk
-                      </b>{' '}
-                      · {label(hazard.severity)} severity,{' '}
-                      {label(hazard.likelihood)} likelihood.{' '}
-                      {hazard.explanation}
-                    </p>
-                  ))}
-                  <p>
-                    <b>Alternate load</b> ·{' '}
-                    {c.safety.challenge
-                      ? c.safety.challenge.result +
-                        ' · ' +
-                        c.safety.challenge.fixture +
-                        ' · ' +
-                        c.safety.challenge.window
-                      : 'Unavailable'}
-                  </p>
-                  {c.safety.ranking_notes.map((note) => (
-                    <p key={note}>{note}</p>
-                  ))}
-                </>
-              )}
-              {(
-                [
-                  'prerequisite',
-                  'risk',
-                  'impact',
-                  'validation',
-                  'rollback',
-                ] as const
-              ).map((k) => (
-                <p key={k}>
-                  <b>{k[0].toUpperCase() + k.slice(1)}</b> · {c[k]}
-                </p>
-              ))}
-            </details>
-          </article>
-        ))}
-        <details>
-          <summary>Planning trace · {p.trace.length} steps</summary>
-          <p>
-            {label(p.usage.mode)} · {p.usage.total_model_calls} model calls
-            including diagnosis
-          </p>
-          {p.trace.map((v, i) => (
-            <p key={i}>
-              <b>{label(v.node)}</b> · {v.result} · {v.duration_ms} ms
-              <br />
-              {v.reason}
-            </p>
-          ))}
-        </details>
       </section>
       <section className="card" id="human-review">
         <div className={'reviewIcon ' + (ready ? 'good' : '')}>
@@ -719,21 +700,26 @@ export default function Approval({
             Review evidence expired. Refresh the incident before approving.
           </p>
         )}
-        {Object.entries(p.gates).map(([gate, value]) => (
-          <div className="line gateLine" key={gate}>
-            <span>{label(gate)}</span>
-            <b>
-              {value === 'pass' ? (
-                <CircleCheck size={17} color="#007c67" />
-              ) : value === 'fail' ? (
-                <CircleX size={17} color="#b53523" />
-              ) : (
-                <CircleHelp size={17} />
-              )}
-              {value}
-            </b>
-          </div>
-        ))}
+        {Object.keys(p.gates).length > 0 && (
+          <details className="approvalChecks">
+            <summary>Review checks</summary>
+            {Object.entries(p.gates).map(([gate, value]) => (
+              <div className="line gateLine" key={gate}>
+                <span>{label(gate)}</span>
+                <b>
+                  {value === 'pass' ? (
+                    <CircleCheck size={17} color="#007c67" />
+                  ) : value === 'fail' ? (
+                    <CircleX size={17} color="#b53523" />
+                  ) : (
+                    <CircleHelp size={17} />
+                  )}
+                  {value}
+                </b>
+              </div>
+            ))}
+          </details>
+        )}
         {plan.decisions.map((d, i) => (
           <p key={d.decision_id ?? `${d.action}-${i}`}>
             <strong>{label(d.action)}</strong> {d.comment}

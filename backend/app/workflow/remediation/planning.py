@@ -21,7 +21,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..replay.shipment import shipment
 from ..replay import Load, ReplayRequest, ReplayResult, compare
 from .catalog import CATALOG
-from .safety import Assessment, assessment_rank
+from .safety import Assessment, Check, assessment_rank, risk
+from .stress import QueueOption, StressStudy, study_queue
 
 live_visits = ContextVar("live_visits", default=None)
 POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="relay-proposals")
@@ -117,6 +118,7 @@ class Package(Contract):
     remediation_writes: Literal[0] = 0
     safety_audit: dict[str, list[str]] = Field(default_factory=dict)
     combined_replay: dict | None = None
+    stress_study: StressStudy | None = None
     prior_objections: list[dict] = Field(default_factory=list)
 
 
@@ -210,6 +212,7 @@ class Planning:
         self.replays = {}
         self.experiments = {}
         self.combined = None
+        self.stress_study: StressStudy | None = None
         self.trace = []
         self.closure = False
         self.replans = 0
@@ -499,6 +502,22 @@ class Planning:
                 quota=target,
                 admission_limit=pace,
             )
+            if len(self.proofs) == 1 and retries == 0:
+                fast = rate + 0.95 * (min(capacity, target) - rate)
+                faster = self.add(
+                    "quota",
+                    row,
+                    suffix="-fast-paced",
+                    change=f"Request {target:g}/s and pace admission at {fast:g} unique records/s.",
+                    params=base | dict(quota_per_s=target, admission_per_s=fast),
+                )
+                self.replays[faster.candidate_id] = ReplayRequest(
+                    fixture="queue-v1",
+                    candidate_id=faster.candidate_id,
+                    load=load,
+                    quota=target,
+                    admission_limit=fast,
+                )
         for opt in self.options:
             if opt.cause == "quota":
                 opt.rollback = f"Restore {quota:g} requests/s and the saved admission policy if errors rise or headroom disappears."
@@ -934,12 +953,82 @@ class Planning:
                 opt,
             )
 
+    async def verify_queue_resilience(self):
+        """Add stress failures to the existing approval gates before ranking."""
+        if set(self.proofs) != {"quota"}:
+            return
+        start = time.monotonic()
+        queue = []
+        for option in self.options:
+            request = self.replays.get(option.candidate_id)
+            if request and request.quota is not None and option.replay:
+                queue.append(QueueOption(request, option.replay, option.verified))
+        study = await asyncio.to_thread(study_queue, queue, self.deadline)
+        self.stress_study = study
+        if not study:
+            return
+        by_id = {row.candidate_id: row for row in study.options}
+        by_case = {case.id: case.label for case in study.cases}
+        for option in self.options:
+            row = by_id.get(option.candidate_id)
+            if not row or not option.verified:
+                continue
+            if not row.blocked_by and study.complete and row.worst_regret_s is not None:
+                continue
+            trial = row.trials.get(row.blocked_by or "")
+            failed = bool(trial and trial.status == "failed")
+            reason = (
+                f"{by_case[row.blocked_by]} broke a required check."
+                if failed
+                else "Required stress results were incomplete."
+            )
+            code = "REQUIRED_STRESS_FAILED" if failed else "STRESS_RESULTS_INCOMPLETE"
+            option.verified = False
+            option.gates["risk"] = "fail" if failed else "unknown"
+            option.blockers.append(reason)
+            if option.safety:
+                check = Check(
+                    verdict=option.gates["risk"],
+                    code=code,
+                    explanation=reason,
+                    evidence_ids=option.evidence_ids,
+                )
+                option.safety.verdict = "blocked"
+                option.safety.checks["safety"] = check
+                option.safety.objections.append(check)
+                option.safety.diagnostics["unsafe_proposals"].append(code)
+                if trial and trial.overload_per_s and trial.overload_per_s > 0:
+                    option.safety.hazards["availability"] = risk(
+                        "high",
+                        "high",
+                        "A required synthetic scenario exceeded worker capacity.",
+                    )
+        self.log(
+            "resilience",
+            start,
+            "Test shared loads and search capacity-loss boundaries",
+            "complete" if study.complete else "incomplete",
+            f"{study.eligible_count} options passed all {len(study.cases)} required scenarios.",
+            "rank",
+        )
+
     async def rank(self):
         start = time.monotonic()
-        # The independent verdict always takes precedence over the model's preference.
+        await self.verify_queue_resilience()
+        regret = (
+            {
+                row.candidate_id: row.worst_regret_s
+                for row in self.stress_study.options
+                if row.worst_regret_s is not None
+            }
+            if self.stress_study
+            else {}
+        )
+        # No regret score may override an independent verification or stress failure.
         self.options.sort(
             key=lambda o: (
                 not o.verified,
+                regret.get(o.candidate_id, math.inf),
                 assessment_rank(o.safety),
                 not (o.replay and o.replay.result == "passed"),
                 len(o.blockers),
@@ -950,7 +1039,12 @@ class Planning:
         )
         metrics = {}
         for opt in self.options:
-            if not opt.verified or not opt.replay or not opt.replay.candidate:
+            if (
+                not opt.verified
+                or not opt.replay
+                or not opt.replay.candidate
+                or opt.candidate_id in regret
+            ):
                 continue
             drain = opt.replay.candidate.get("drain_s")
             if drain is not None:
@@ -973,7 +1067,11 @@ class Planning:
                     "Mandatory gates and reviewer constraints take precedence over residual integrity and availability risk.",
                     "Recovery, scope and costs are compared only with equivalent measurements. No cost estimate is available.",
                 ]
-                if (
+                if opt.candidate_id in regret:
+                    opt.safety.ranking_notes.append(
+                        f"Maximum extra clearance time across required scenarios is {regret[opt.candidate_id]} seconds."
+                    )
+                elif (
                     opt.verified
                     and sum(
                         other.verified
@@ -1141,6 +1239,7 @@ class Planning:
             usage=self.usage,
             verified_by_server=approved,
             combined_replay=self.combined,
+            stress_study=self.stress_study,
             prior_objections=self.resolve_prior_objections(),
             safety_audit={
                 "unsupported_citations": self.safety_codes(

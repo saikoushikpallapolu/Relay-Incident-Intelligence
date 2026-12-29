@@ -91,13 +91,6 @@
   color: #1f5d37;
   font-weight: 600;
 }
-.reviewGrid .selectedRecovery {
-  padding: 14px 16px;
-  margin: 14px 0;
-  border: 1px solid #b7a0ea;
-  border-radius: 12px;
-  background: #f9f7ff;
-}
 .reviewGrid .withheldPanel {
   padding: 14px 16px;
   margin: 14px 0;
@@ -105,7 +98,6 @@
   border-radius: 12px;
   background: #fff7f5;
 }
-.reviewGrid .selectedRecovery h3,
 .reviewGrid .withheldPanel h3 {
   margin-top: 0;
 }
@@ -114,48 +106,6 @@
   padding-left: 20px;
   color: #57536a;
   line-height: 1.5;
-}
-.reviewGrid .compareWrap {
-  overflow-x: auto;
-  margin: 14px 0;
-}
-.reviewGrid .compareTable {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.9rem;
-  min-width: 460px;
-}
-.reviewGrid .compareTable th,
-.reviewGrid .compareTable td {
-  border: 1px solid var(--rule);
-  padding: 8px 10px;
-  text-align: left;
-  vertical-align: top;
-  color: #57536a;
-}
-.reviewGrid .compareTable thead th {
-  background: #f7f5fc;
-  color: #2e2740;
-  font-weight: 650;
-}
-.reviewGrid .compareTable tbody th {
-  color: #2e2740;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.reviewGrid .compareTable .pickedCol {
-  background: #f1ecfc;
-  border-color: #b7a0ea;
-}
-.reviewGrid .selectedTag {
-  display: inline-block;
-  margin-left: 6px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: #6d4aff;
-  color: #fff;
-  font-size: 0.7rem;
-  font-weight: 700;
 }
 @media (max-width: 850px) {
   .reviewGrid {
@@ -317,40 +267,6 @@
   border-radius: 8px;
 }
 
-.reviewGrid .incidentProgress {
-  grid-column: 1/-1;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 7px 13px;
-  font-weight: 600;
-  color: #514b64;
-  font-size: 0.85rem;
-}
-.incidentProgress span::after {
-  content: '→';
-  margin-left: 12px;
-  color: #9b91b2;
-}
-.incidentProgress a {
-  margin-left: auto;
-}
-#human-review {
-  scroll-margin-top: 120px;
-}
-.reviewGrid .whyPace {
-  background: #eaf7f2;
-  color: #145645;
-  border-radius: 10px;
-  padding: 10px 14px;
-}
-.reviewGrid .whyPace b {
-  color: inherit;
-}
-.journey button:not(:last-child) small:first-child::after {
-  content: ' →';
-  color: var(--purple);
-}
 .recovery svg.lucide {
   display: inline-block;
   width: 1.2em;
@@ -366,64 +282,6 @@
   border: 1px solid #e6e1ef;
   background: #faf9fd;
   font-size: 0.88rem;
-}
-.capTitle,
-.lane > div:first-child {
-  display: flex;
-  gap: 4px;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  align-items: center;
-}
-.capTitle span,
-.lane span,
-.choiceTitle,
-.gateLine b,
-.routeNodes span {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
-}
-.capTitle {
-  font-weight: 650;
-  color: #57476e;
-}
-.lane {
-  margin-top: 15px;
-}
-.lane span {
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.alarm {
-  color: #b13c24;
-}
-.safe {
-  color: #006958;
-}
-.lane .track {
-  display: flex;
-  background: #e8e5ef;
-  height: 13px;
-  position: relative;
-  border-radius: 4px;
-  margin-top: 7px;
-}
-.track i {
-  display: block;
-  border-radius: 3px;
-  transition: width 0.24s;
-}
-.track .spill {
-  background: repeating-linear-gradient(120deg, #cf4928 0 5px, #fb9d7d 5px 8px);
-}
-.track em {
-  position: absolute;
-  width: 2px;
-  top: -4px;
-  bottom: -4px;
-  background: #2d2240;
-  box-shadow: 0 0 0 1px white;
 }
 .conveyor {
   display: grid;
@@ -474,11 +332,6 @@
   padding: 7px 0;
   text-transform: capitalize;
 }
-.routeNodes {
-  display: flex;
-  gap: 5px;
-  flex-wrap: wrap;
-}
 .journey .steps button {
   border-top: 4px solid #ad92ed;
 }
@@ -498,3 +351,149 @@
 .choiceGrid .choiceTitle {
   font-size: 0.9rem;
 }
+
+.recoveryStory {
+  margin: 16px 0;
+  padding: 12px 16px;
+  background: #f5f2fb;
+  border-radius: 12px;
+}
+.recoveryStory h3 {
+  margin-top: 0;
+}
+.recoveryStory ol {
+  display: flex;
+  flex-wrap: wrap;
+  list-style: none;
+  padding: 0;
+  gap: 8px;
+  margin: 10px 0 0;
+}
+.recoveryStory li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.86rem;
+}
+.recoveryStory li span {
+  background: white;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+.recoveryStory li:last-child span {
+  border-color: #b593ec;
+  font-weight: 650;
+}
+.capTitle,
+.capacityLaneHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.capTitle span,
+.capacityLaneHeader > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.capacity .capacityLane {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-content: stretch;
+  gap: 9px;
+  text-align: left;
+  background: #fff;
+  margin: 12px 0 0;
+  padding: 11px 12px;
+  border: 1px solid #ddd4ee;
+  border-radius: 10px;
+  color: #241a33;
+}
+.capacity button.capacityLane[aria-pressed='true'] {
+  border-color: #8d65c4;
+  background: #f8f4fe;
+}
+.capacityTrack {
+  position: relative;
+  height: 15px;
+  display: flex;
+  align-items: stretch;
+  background: #eae5f2;
+  border-radius: 4px;
+}
+.capacityFill,
+.capacityOver {
+  display: block;
+  height: 100%;
+  flex: none;
+}
+.capacityFill {
+  background: #00866e;
+  border-radius: 4px 0 0 4px;
+}
+.capacityOver {
+  background: repeating-linear-gradient(120deg, #a7351c 0 5px, #f1957b 5px 8px);
+}
+.capacityLimit {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  background: #30243e;
+}
+.capacity .safe,
+.recovery .safe {
+  color: #006958;
+}
+.capacity .alarm,
+.recovery .alarm {
+  color: #a43b21;
+}
+.capacity .capacityCaption {
+  margin: 12px 0 0;
+  font-weight: 600;
+}
+.technicalReview,
+.approvalChecks {
+  margin: 14px 0;
+}
+.queueStress {
+  margin: 18px 0;
+}
+.stressScroll {
+  overflow-x: auto;
+  border: 1px solid #ded6ed;
+  border-radius: 10px;
+}
+.stressScroll table {
+  width: 100%;
+  min-width: 550px;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+.stressScroll th,
+.stressScroll td {
+  text-align: left;
+  padding: 10px;
+  border-bottom: 1px solid #ebe5f2;
+  vertical-align: top;
+}
+.stressScroll thead {
+  background: #f5f1fb;
+}
+.stressScroll svg {
+  width: 16px;
+  height: 16px;
+  margin-right: 3px;
+}
+.stressScroll small {
+  display: block;
+  line-height: 1.4;
+  margin-top: 3px;
+}
+
+.stressRecommended { background: #eff9f5; }

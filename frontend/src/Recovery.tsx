@@ -4,7 +4,6 @@ import {
   CircleCheck,
   CirclePause,
   CirclePlay,
-  CircleX,
   Cpu,
   Gauge,
   LockKeyhole,
@@ -13,6 +12,7 @@ import {
 } from 'lucide-react'
 import { useState, useRef, useEffect } from 'react'
 import type { Plan, Candidate } from './Approval'
+import QueueStress from './QueueStress'
 
 type Package = NonNullable<Plan['package']>
 const nice = (s: string) => s.replaceAll('_', ' ').replaceAll('-', ' ')
@@ -21,11 +21,13 @@ const number = (n: unknown) =>
     ? n.toLocaleString(undefined, { maximumFractionDigits: 2 })
     : '—'
 const title = (c: Candidate) =>
-  c.parameters?.admission_per_s
-    ? 'Paced release'
-    : c.parameters?.quota_per_s
-      ? 'Immediate release'
-      : nice(c.candidate_id)
+  c.candidate_id === 'quota-fast-paced'
+    ? 'Faster paced release'
+    : c.parameters?.admission_per_s
+      ? 'Paced release'
+      : c.parameters?.quota_per_s
+        ? 'Immediate release'
+        : nice(c.candidate_id)
 const stepNames: Record<string, string> = {
   eligibility: 'Check evidence',
   catalog: 'Find options',
@@ -35,6 +37,7 @@ const stepNames: Record<string, string> = {
   replay: 'Run simulation',
   verify: 'Verify safety',
   rank: 'Compare',
+  resilience: 'Stress test options',
   package: 'Prepare review',
   combined: 'Test both faults',
   replan: 'Revise',
@@ -101,65 +104,123 @@ function Advice({ p }: { p: Package }) {
   )
 }
 
-function Capacity({ items }: { items: Candidate[] }) {
-  const capacity = items[0].parameters?.worker_capacity_per_s
-  if (
-    !capacity ||
-    items.some(
-      (c) => typeof c.replay?.candidate?.min_headroom_per_s !== 'number',
-    )
-  )
-    return null
-  const rates = items.map(
-    (c) => capacity - Number(c.replay!.candidate!.min_headroom_per_s),
-  )
-  const max = Math.max(capacity * 1.18, ...rates)
-  const pct = (n: number) => (100 * n) / max + '%'
+function OptionStatus({
+  candidate,
+  recommended,
+}: {
+  candidate: Candidate
+  recommended: boolean
+}) {
   return (
-    <div className="capacity">
+    <span className={candidate.verified ? 'safe' : 'alarm'}>
+      {candidate.verified ? (
+        <CircleCheck aria-hidden="true" size={16} />
+      ) : (
+        <LockKeyhole aria-hidden="true" size={15} />
+      )}
+      {candidate.verified
+        ? recommended
+          ? 'Recommended'
+          : 'Can be reviewed'
+        : 'Blocked'}
+    </span>
+  )
+}
+
+function Capacity({
+  items,
+  selectedId,
+  chosenId,
+  choose,
+}: {
+  items: Candidate[]
+  selectedId?: string | null
+  chosenId?: string
+  choose?: (id: string) => void
+}) {
+  const capacity = items[0].parameters!.worker_capacity_per_s
+  const rates = items.map((c) =>
+    Math.max(0, capacity - Number(c.replay?.candidate?.min_headroom_per_s)),
+  )
+  const scale = Math.max(capacity * 1.18, ...rates)
+  const percent = (n: number) => (100 * n) / scale + '%'
+  const Lane = choose ? 'button' : 'div'
+  const allClear =
+    items.length === 2 && items.every((c) => c.replay?.candidate?.backlog === 0)
+  const oneOverloads =
+    rates.some((rate) => rate > capacity) &&
+    rates.some((rate) => rate < capacity)
+  return (
+    <div className="capacity" role="group" aria-label="Recovery options">
       <div className="capTitle">
         <span>
-          <Gauge size={17} /> Peak load
+          <Gauge aria-hidden="true" size={17} /> Work reaching the workers
         </span>
-        <b>Worker limit · {number(capacity)}/s</b>
+        <b>Worker limit · {number(capacity)} records/sec</b>
       </div>
-      {items.map((c, i) => {
-        const rate = rates[i],
-          excess = rate - capacity
+      {items.map((candidate, i) => {
+        const rate = rates[i]
+        const excess = rate - capacity
+        const time = candidate.replay?.candidate?.drain_s
         return (
-          <div key={c.candidate_id} className="lane">
-            <div>
-              <strong>{title(c)}</strong>
-              <span className={excess >= 0 ? 'alarm' : 'safe'}>
-                {excess > 0 ? (
-                  <TriangleAlert size={14} />
-                ) : excess === 0 ? (
-                  <LockKeyhole size={14} />
-                ) : (
-                  <CircleCheck size={14} />
-                )}
-                {number(rate)}/s ·{' '}
-                {excess === 0
-                  ? 'at limit'
-                  : number(Math.abs(excess)) +
-                    (excess > 0 ? ' over' : ' spare')}
-              </span>
-            </div>
-            <div className="track" aria-hidden="true">
-              <i
-                style={{
-                  width: pct(Math.min(capacity, rate)),
-                  background: excess >= 0 ? '#85789e' : '#00866e',
-                }}
+          <Lane
+            key={candidate.candidate_id}
+            type={choose ? 'button' : undefined}
+            className="capacityLane"
+            aria-pressed={
+              choose ? chosenId === candidate.candidate_id : undefined
+            }
+            onClick={choose ? () => choose(candidate.candidate_id) : undefined}
+          >
+            <span className="capacityLaneHeader">
+              <strong>{title(candidate)}</strong>
+              {choose && (
+                <OptionStatus
+                  candidate={candidate}
+                  recommended={selectedId === candidate.candidate_id}
+                />
+              )}
+            </span>
+            <span className="capacityTrack" aria-hidden="true">
+              <span
+                className="capacityFill"
+                style={{ width: percent(Math.min(capacity, rate)) }}
               />
               {excess > 0 && (
-                <i className="spill" style={{ width: pct(excess) }} />
+                <span
+                  className="capacityOver"
+                  style={{ width: percent(excess) }}
+                />
               )}
-              <em style={{ left: pct(capacity) }} />
-            </div>
-          </div>
+              <span
+                className="capacityLimit"
+                style={{ left: percent(capacity) }}
+              />
+            </span>
+            <span className="capacityLaneHeader">
+              <span>
+                {typeof time === 'number'
+                  ? number(time) + ' sec to clear'
+                  : 'Queue stays open'}
+              </span>
+              <span className={excess >= 0 ? 'alarm' : 'safe'}>
+                {excess > 0 && <TriangleAlert aria-hidden="true" size={14} />}
+                {excess === 0
+                  ? 'At worker limit'
+                  : number(Math.abs(excess)) +
+                    (excess > 0
+                      ? ' records/sec over capacity'
+                      : ' records/sec spare capacity')}
+              </span>
+            </span>
+          </Lane>
         )
       })}
+      <p className="capacityCaption">
+        {choose && allClear && oneOverloads
+          ? 'Both options clear the simulated queue. The option that crosses the worker limit is blocked.'
+          : 'The vertical line marks how much work the workers can handle. Striped bars show work above that limit.'}
+      </p>
     </div>
   )
 }
@@ -496,76 +557,85 @@ export function Recovery({
   p: Package
   jump: (id: string) => void
 }) {
-  const [chosen, setChosen] = useState(0)
+  const [chosen, setChosen] = useState(
+    p.selected_candidate_id ?? p.candidates[0]?.candidate_id,
+  )
   const [potential, toggle] = useState(false)
-  const c = p.candidates[chosen] || p.candidates[0]
+  const c =
+    p.candidates.find((option) => option.candidate_id === chosen) ??
+    p.candidates[0]
   if (!c) return null
   const group = p.candidates.filter(
     (o) =>
-      o.replay?.fixture_hash === c.replay?.fixture_hash &&
+      !!c.replay?.fixture_hash &&
+      o.replay?.fixture_hash === c.replay.fixture_hash &&
+      o.replay.window === c.replay.window &&
       o.replay?.candidate?.series?.length &&
       o.replay?.baseline?.series?.length,
   )
+  const capacity = group[0]?.parameters?.worker_capacity_per_s
+  const showCapacity =
+    group.length === p.candidates.length &&
+    !!capacity &&
+    group.every(
+      (option) =>
+        option.parameters?.worker_capacity_per_s === capacity &&
+        typeof option.replay?.candidate?.min_headroom_per_s === 'number',
+    )
   const impact = c.safety?.impact
   const m = c.replay?.candidate
   const base = c.replay?.baseline
-  const cause = p.diagnoses?.find((d) => d.path.includes(c.component))
   return (
     <section className="recovery">
       <div className="line">
         <h3>What happens if we change it?</h3>
         <small>Isolated simulation</small>
       </div>
-      {group.length > 0 && <Capacity items={group} />}
-      <Batch c={c} />
-      <div className="choiceGrid">
-        {p.candidates.map((o, i) => {
-          const v = o.replay?.candidate
-          return (
+      {showCapacity ? (
+        <Capacity
+          items={group}
+          selectedId={p.selected_candidate_id}
+          chosenId={c.candidate_id}
+          choose={setChosen}
+        />
+      ) : (
+        <div className="choiceGrid" role="group" aria-label="Recovery options">
+          {p.candidates.map((option) => (
             <button
-              key={o.candidate_id}
-              aria-pressed={chosen === i}
-              onClick={() => setChosen(i)}
+              key={option.candidate_id}
+              type="button"
+              aria-pressed={chosen === option.candidate_id}
+              onClick={() => setChosen(option.candidate_id)}
             >
-              <b className="choiceTitle">
-                {o.verified ? (
-                  <CircleCheck size={19} color="#007c67" />
-                ) : o.replay?.result === 'failed' ? (
-                  <CircleX size={19} color="#c54027" />
-                ) : (
-                  <LockKeyhole size={17} />
-                )}
-                {title(o)}
-              </b>
-              <strong>
-                {v?.series
-                  ? v.drain_s == null
-                    ? 'Queue stays open'
-                    : number(v.drain_s) + 's to clear'
-                  : v?.unresolved != null
-                    ? number(v.unresolved) + ' unresolved'
-                    : o.replay?.result || 'No replay'}
-              </strong>
+              <b>{title(option)}</b>
+              <OptionStatus
+                candidate={option}
+                recommended={option.candidate_id === p.selected_candidate_id}
+              />
               <span>
-                {v?.series
-                  ? Number(v.peak_overload_per_s) > 0
-                    ? number(v.peak_overload_per_s) + '/s over capacity'
-                    : number(v.min_headroom_per_s) + '/s spare capacity'
-                  : o.replay?.window || 'Evidence required'}
+                {option.blockers[0] ??
+                  option.replay?.reason ??
+                  'Replay unavailable'}
               </span>
-              <small className={o.verified ? 'clear' : 'hold'}>
-                {o.verified
-                  ? 'Passed safety checks'
-                  : o.replay?.result === 'failed'
-                    ? 'Failed replay'
-                    : 'Approval blocked'}
-              </small>
             </button>
-          )
-        })}
-      </div>
+          ))}
+        </div>
+      )}
+      {p.stress_study && (
+        <QueueStress
+          study={p.stress_study}
+          names={Object.fromEntries(
+            p.candidates.map((option) => [option.candidate_id, title(option)]),
+          )}
+          selectedId={p.selected_candidate_id}
+        />
+      )}
+      <Batch c={c} />
       {group.length > 0 && (
-        <QueueChart key={group[0].candidate_id} items={group} />
+        <details>
+          <summary>See how the queue changes over time</summary>
+          <QueueChart key={group[0].candidate_id} items={group} />
+        </details>
       )}
       {group.length > 0 &&
         c.parameters?.quota_per_s != null &&
@@ -585,7 +655,9 @@ export function Recovery({
       {c.replay && (
         <details>
           <summary>Inputs and assumptions</summary>
-          {c.replay.limitations?.map((t) => <p key={t}>{t}</p>)}
+          {c.replay.limitations?.map((t) => (
+            <p key={t}>{t}</p>
+          ))}
           {Object.entries(c.parameters || {}).map(([k, v]) => (
             <div className="line" key={k}>
               <span>{nice(k)}</span>
@@ -608,76 +680,69 @@ export function Recovery({
       )}
       {impact && (
         <>
-          <div className="line">
-            <h3>Who could be affected?</h3>
-            <div className="actions">
-              <button
-                className="outline"
-                aria-pressed={!potential}
-                onClick={() => toggle(false)}
-              >
-                Observed
-              </button>
-              <button
-                className="outline"
-                aria-pressed={potential}
-                onClick={() => toggle(true)}
-              >
-                Potential
-              </button>
+          <details>
+            <summary>See affected systems and evidence</summary>
+            <div className="line">
+              <h3>Who could be affected?</h3>
+              <div className="actions">
+                <button
+                  className="outline"
+                  aria-pressed={!potential}
+                  onClick={() => toggle(false)}
+                >
+                  Observed
+                </button>
+                <button
+                  className="outline"
+                  aria-pressed={potential}
+                  onClick={() => toggle(true)}
+                >
+                  Potential
+                </button>
+              </div>
             </div>
-          </div>
-          {potential ? (
-            <>
-              {impact.potential.map((n) => (
-                <details key={n.node_id}>
-                  <summary>{n.path.map(nice).join(' ⇢ ')}</summary>Possible
-                  exposure through a dependency.{' '}
-                  {n.evidence_ids.map((id) => (
-                    <button
-                      key={id}
-                      className="outline"
-                      onClick={() => jump(id)}
-                    >
-                      Inspect {id}
-                    </button>
-                  ))}
-                </details>
-              ))}
-              {!impact.potential.length && 'No verified downstream paths.'}
-            </>
-          ) : (
-            <div className="path">
-              {cause && (
-                <div className="routeNodes">
-                  {cause.path.map((n, i) => (
-                    <span key={i}>
-                      {i > 0 && <ArrowRight size={15} />}
-                      <b>{nice(n)}</b>
-                    </span>
-                  ))}
-                </div>
-              )}
-              {impact.observed_nodes.map((n) => (
-                <details key={n}>
-                  <summary>{nice(n)} · measurements</summary>
-                  {impact.measurements
-                    ?.filter((x) => x.node_id === n)
-                    .map((x) => (
+            {potential ? (
+              <>
+                {impact.potential.map((n) => (
+                  <details key={n.node_id}>
+                    <summary>{n.path.map(nice).join(' ⇢ ')}</summary>Possible
+                    exposure through a dependency.{' '}
+                    {n.evidence_ids.map((id) => (
                       <button
-                        key={x.evidence_id + x.metric}
+                        key={id}
                         className="outline"
-                        onClick={() => jump(x.evidence_id)}
+                        onClick={() => jump(id)}
                       >
-                        {nice(x.metric)} · {number(x.value)} {x.unit} ·{' '}
-                        {x.evidence_id}
+                        Inspect {id}
                       </button>
                     ))}
-                </details>
-              ))}
-              {!impact.observed_nodes.length && 'No measured impact.'}
-            </div>
-          )}
+                  </details>
+                ))}
+                {!impact.potential.length && 'No verified downstream paths.'}
+              </>
+            ) : (
+              <div className="path">
+                {impact.observed_nodes.map((n) => (
+                  <details key={n}>
+                    <summary>{nice(n)} · measurements</summary>
+                    {impact.measurements
+                      ?.filter((x) => x.node_id === n)
+                      .map((x) => (
+                        <button
+                          key={x.evidence_id + x.metric}
+                          className="outline"
+                          onClick={() => jump(x.evidence_id)}
+                        >
+                          {nice(x.metric)} · {number(x.value)} {x.unit} ·{' '}
+                          {x.evidence_id}
+                        </button>
+                      ))}
+                  </details>
+                ))}
+                {!impact.observed_nodes.length && 'No measured impact.'}
+              </div>
+            )}
+          </details>
         </>
       )}
     </section>

@@ -87,8 +87,9 @@ def test_scope_and_replay():
     assert result["status"] == "ready" and p["selected_candidate_id"] == "quota-paced"
     assert p["replay"]["baseline"]["backlog"] == 5400
     assert p["replay"]["candidate"]["drain_s"] == 150
-    assert p["candidates"][1]["replay"]["candidate"]["peak_overload_per_s"] == 16
-    assert p["candidates"][1]["replay"]["fixture_hash"] == p["replay"]["fixture_hash"]
+    unpaced = next(c for c in p["candidates"] if c["candidate_id"] == "quota-restore")
+    assert unpaced["replay"]["candidate"]["peak_overload_per_s"] == 16
+    assert unpaced["replay"]["fixture_hash"] == p["replay"]["fixture_hash"]
     assert result["package_sha256"] in md and "quota-paced" in md
     encoded = json.dumps(p, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     assert hashlib.sha256(encoded.encode()).hexdigest() == result["package_sha256"]

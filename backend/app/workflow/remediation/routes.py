@@ -163,6 +163,27 @@ def _render_markdown(pkg: dict[str, Any]) -> str:
                 else "Approval unavailable."
             )
         )
+    if study := body.get("stress_study"):
+        lines.extend(["", "## Tested operating conditions", ""])
+        for option in study["options"]:
+            for case in study["cases"]:
+                trial = option["trials"][case["id"]]
+                timing = (
+                    f" · {trial['drain_s']}s to clear"
+                    if trial["drain_s"] is not None
+                    else ""
+                )
+                lines.append(
+                    f"- {_esc(option['candidate_id'])} · {_esc(case['label'])} · {_esc(trial['status'])}{timing}"
+                )
+            regret = option["worst_regret_s"]
+            if regret is not None:
+                lines.append(
+                    f"- {_esc(option['candidate_id'])} · maximum clearance regret {regret}s"
+                )
+        lines.append(
+            "Scenario measurements and capacity boundary probes are recorded in the JSON package."
+        )
     lines.extend(["", "## Independent checks", ""])
     for option in body.get("candidates", []):
         assessment = option.get("safety") or {}

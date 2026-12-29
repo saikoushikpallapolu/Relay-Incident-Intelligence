@@ -24,7 +24,8 @@ def test_hard_failure_loses_and_replay_inputs_are_checked():
     run = report()
     package = plan_offline(run)[0]["package"]
     assert package["selected_candidate_id"] == "quota-paced"
-    ready, unsafe = package["candidates"]
+    candidates = {candidate["candidate_id"]: candidate for candidate in package["candidates"]}
+    ready, unsafe = candidates["quota-paced"], candidates["quota-restore"]
     assert ready["safety"]["verdict"] == "eligible"
     assert ready["safety"]["challenge"]["result"] == "passed"
     assert unsafe["safety"]["hazards"]["availability"]["band"] == "high"
