@@ -7,7 +7,7 @@ import {
   ShieldCheck,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { Journey, Recovery } from './Recovery'
+import { Journey, Recovery, Outcome } from './Recovery'
 import type { QueueStressStudy } from './QueueStress'
 import './approval.css'
 
@@ -388,7 +388,7 @@ export default function Approval({
     <div className="reviewGrid">
       <section className="card">
         <div className="line">
-          <span className="kicker">Remediation · Version {plan.version}</span>
+          <span className="kicker">Remediation</span>
           {hasProposal && (
             <span className="proposalBadge">PROPOSED, NOT APPLIED</span>
           )}
@@ -408,7 +408,8 @@ export default function Approval({
             ))}
           </select>
         </div>
-        <h2>{heading}</h2>
+        <h2 className="planHeading">{heading}</h2>
+        <Outcome p={p} active={!!(latest && ready && pending)} />
         {diagnosis?.cause && (
           <section className="recoveryStory" aria-label="What went wrong">
             <h3>What went wrong</h3>
@@ -701,23 +702,25 @@ export default function Approval({
           </p>
         )}
         {Object.keys(p.gates).length > 0 && (
-          <details className="approvalChecks">
+          <details open className="approvalChecks">
             <summary>Review checks</summary>
-            {Object.entries(p.gates).map(([gate, value]) => (
-              <div className="line gateLine" key={gate}>
-                <span>{label(gate)}</span>
-                <b>
-                  {value === 'pass' ? (
-                    <CircleCheck size={17} color="#007c67" />
-                  ) : value === 'fail' ? (
-                    <CircleX size={17} color="#b53523" />
-                  ) : (
-                    <CircleHelp size={17} />
-                  )}
-                  {value}
-                </b>
-              </div>
-            ))}
+            <div className="safetyTiles">
+              {Object.entries(p.gates).map(([gate, value]) => (
+                <div className="gateLine" data-verdict={value} key={gate}>
+                  <span>{label(gate)}</span>
+                  <b>
+                    {value === 'pass' ? (
+                      <CircleCheck size={17} color="#007c67" />
+                    ) : value === 'fail' ? (
+                      <CircleX size={17} color="#b53523" />
+                    ) : (
+                      <CircleHelp size={17} />
+                    )}
+                    {value}
+                  </b>
+                </div>
+              ))}
+            </div>
           </details>
         )}
         {plan.decisions.map((d, i) => (

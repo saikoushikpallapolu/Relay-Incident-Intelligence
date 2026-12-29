@@ -154,7 +154,7 @@ function Capacity({
     <div className="capacity" role="group" aria-label="Recovery options">
       <div className="capTitle">
         <span>
-          <Gauge aria-hidden="true" size={17} /> Work reaching the workers
+          <Gauge aria-hidden="true" size={17} /> Peak workload
         </span>
         <b>Worker limit · {number(capacity)} records/sec</b>
       </div>
@@ -262,7 +262,13 @@ function Batch({ c }: { c: Candidate }) {
     </div>
   )
 }
-function QueueChart({ items }: { items: Candidate[] }) {
+function QueueChart({
+  items,
+  focus,
+}: {
+  items: Candidate[]
+  focus: Candidate
+}) {
   const [zoom, setZoom] = useState(
     items.some(
       (c) =>
@@ -281,7 +287,7 @@ function QueueChart({ items }: { items: Candidate[] }) {
     { name: 'No change', color: '#8b5260', points: base },
     ...items.map((c, i) => ({
       name: title(c),
-      color: c.verified ? '#007c67' : ['#7046be', '#c15d0a', '#3970ac'][i],
+      color: ['#007c67', '#7046be', '#b94715', '#3970ac'][i % 4],
       points: c.replay!.candidate!.series!,
     })),
   ]
@@ -289,12 +295,13 @@ function QueueChart({ items }: { items: Candidate[] }) {
   const peak = Math.max(1, ...visible.flat().map((pt) => pt[1]))
   const x = (t: number) => 58 + (t / limit) * 510
   const y = (n: number) => 148 - (n / peak) * 128
-  const at = Math.min(cursor ?? Math.round(limit / 2), limit)
+  const at = Math.min(cursor ?? 0, limit)
+  const resume = useRef(0)
   const [playing, play] = useState(false)
   useEffect(() => {
     if (!playing) return
     const step = Math.max(1, Math.ceil(limit / 100))
-    let t = 0
+    let t = resume.current
     const timer = window.setInterval(() => {
       t = Math.min(limit, t + step)
       move(t)
@@ -308,7 +315,7 @@ function QueueChart({ items }: { items: Candidate[] }) {
 
   const waiting = (i: number) =>
     lines[i].points.findLast((pt) => pt[0] <= at)?.[1] ?? 0
-  const selected = items.findIndex((c) => c.verified)
+  const selected = items.indexOf(focus)
   const target = selected >= 0 ? selected : 0
   const before = base[0][1],
     after = waiting(target + 1)
@@ -319,7 +326,8 @@ function QueueChart({ items }: { items: Candidate[] }) {
         <button
           className="outline"
           onClick={() => {
-            if (!playing) move(0)
+            resume.current = at >= limit ? 0 : at
+            if (!playing) move(resume.current)
             play(!playing)
           }}
         >
@@ -387,7 +395,7 @@ function QueueChart({ items }: { items: Candidate[] }) {
             points={pts.map(([t, n]) => x(t) + ',' + y(n)).join(' ')}
             fill="none"
             stroke={lines[i].color}
-            strokeWidth="3"
+            strokeWidth={i === target + 1 ? 4 : 2}
             strokeDasharray={i === 0 ? '5 4' : undefined}
           />
         ))}
@@ -544,7 +552,7 @@ function RateExperiment({ option }: { option: Candidate }) {
             {number(metrics.min_headroom_per_s)}/s spare
           </p>
           <Capacity items={[option, test]} />
-          <QueueChart items={[option, test]} />
+          <QueueChart items={[option, test]} focus={test} />
         </>
       )}
     </details>
@@ -588,7 +596,7 @@ export function Recovery({
   return (
     <section className="recovery">
       <div className="line">
-        <h3>What happens if we change it?</h3>
+        <h3>Compare fixes</h3>
         <small>Isolated simulation</small>
       </div>
       {showCapacity ? (
@@ -633,8 +641,8 @@ export function Recovery({
       <Batch c={c} />
       {group.length > 0 && (
         <details>
-          <summary>See how the queue changes over time</summary>
-          <QueueChart key={group[0].candidate_id} items={group} />
+          <summary>Play the recovery simulation</summary>
+          <QueueChart key={group[0].candidate_id} items={group} focus={c} />
         </details>
       )}
       {group.length > 0 &&
@@ -655,9 +663,7 @@ export function Recovery({
       {c.replay && (
         <details>
           <summary>Inputs and assumptions</summary>
-          {c.replay.limitations?.map((t) => (
-            <p key={t}>{t}</p>
-          ))}
+          {c.replay.limitations?.map((t) => <p key={t}>{t}</p>)}
           {Object.entries(c.parameters || {}).map(([k, v]) => (
             <div className="line" key={k}>
               <span>{nice(k)}</span>
@@ -746,5 +752,117 @@ export function Recovery({
         </>
       )}
     </section>
+  )
+}
+
+// Each stack uses the same scale for both outcomes of the same replay.
+function Parcels({ count }: { count: number }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 128 77" width="115">
+      <path d="M4 54 64 32 124 54 64 76Z" fill="currentColor" opacity=".16" />
+      {Array.from({ length: count }, (_, i) => {
+        const x = i % 3,
+          y = Math.floor(i / 3) % 3,
+          z = Math.floor(i / 9)
+        return (
+          <g
+            key={i}
+            transform={`translate(${64 + (x - y) * 19} ${34 + (x + y) * 7 - z * 14})`}
+            fill="currentColor"
+          >
+            <path d="M-17 0 0 -6 17 0 0 6Z" />
+            <path opacity=".82" d="M-17 1 0 7V19L-17 13Z" />
+            <path opacity=".55" d="M17 1 1 7V19L17 13Z" />
+            <path d="M-9 -3 8 3" stroke="white" opacity=".7" strokeWidth="3" />
+          </g>
+        )
+      })}
+      {count === 0 && (
+        <path
+          d="M41 35 58 51 87 20"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      )}
+    </svg>
+  )
+}
+
+export function Outcome({ p, active }: { p: Package; active: boolean }) {
+  const pick = p.candidates.find(
+    (c) => c.candidate_id === p.selected_candidate_id,
+  )
+  const a = pick?.replay?.baseline,
+    b = pick?.replay?.candidate
+  const start = a?.series?.at(-1),
+    finish = b?.series?.at(-1)
+  const queue = start && finish && start[0] === finish[0]
+  const before = queue ? start[1] : a?.unresolved,
+    after = queue ? finish[1] : b?.unresolved
+  const gates = Object.entries(p.gates)
+  const passed = gates.filter(([, v]) => v === 'pass').length
+  const measured =
+    typeof before === 'number' &&
+    typeof after === 'number' &&
+    !p.combined_replay
+  return (
+    <div className="forecast">
+      <div>
+        <small>
+          {active
+            ? 'Simulation result'
+            : pick
+              ? 'Recorded proposal'
+              : 'Review status'}
+        </small>
+        <strong>
+          {pick
+            ? title(pick)
+            : gates.length
+              ? passed + ' of ' + gates.length + ' checks passed'
+              : 'No fix selected'}
+        </strong>
+        <span>
+          {measured
+            ? (queue
+                ? 'Scans waiting after ' + number(start[0]) + 's'
+                : 'Unresolved in sample') + ' · simulation'
+            : pick?.component || 'Evidence review'}
+        </span>
+      </div>
+      {measured ? (
+        <div className="parcelPair">
+          {[before, after]
+            .map((n, i) => (
+              <div key={i} className={i && after < before ? 'improved' : ''}>
+                <Parcels
+                  count={Math.ceil((27 * n) / Math.max(1, before, after))}
+                />
+                <b>{number(n)}</b>
+                {i ? 'With fix' : 'No change'}
+              </div>
+            ))
+            .reduce((left, right) => (
+              <>
+                {left}
+                <ArrowRight size={22} />
+                {right}
+              </>
+            ))}
+        </div>
+      ) : (
+        <div
+          className="checkDial"
+          style={{
+            background: `conic-gradient(#76efd1 ${(100 * passed) / Math.max(1, gates.length)}%,#ffffff26 0)`,
+          }}
+        >
+          <b>{gates.length ? passed + '/' + gates.length : <LockKeyhole />}</b>
+        </div>
+      )}
+    </div>
   )
 }

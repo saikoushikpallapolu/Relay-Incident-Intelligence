@@ -1,4 +1,12 @@
-import { CircleCheck, CircleX, CircleHelp } from 'lucide-react'
+import {
+  Activity,
+  TrendingUp,
+  BatteryLow,
+  Layers,
+  CircleCheck,
+  CircleX,
+  CircleHelp,
+} from 'lucide-react'
 
 type Trial = {
   status: 'passed' | 'failed' | 'unavailable'
@@ -67,8 +75,10 @@ export default function QueueStress({
   names: Record<string, string>
   selectedId: string | null
 }) {
-  const byId = new Map(study.options.map(option => [option.candidate_id, option]))
-  const rows = Object.keys(names).flatMap(id => {
+  const byId = new Map(
+    study.options.map((option) => [option.candidate_id, option]),
+  )
+  const rows = Object.keys(names).flatMap((id) => {
     const option = byId.get(id)
     return option ? [option] : []
   })
@@ -102,6 +112,17 @@ export default function QueueStress({
               <th scope="col">Recovery option</th>
               {study.cases.map((item) => (
                 <th scope="col" key={item.id}>
+                  <div className="stressSymbol">
+                    {item.id === 'normal' ? (
+                      <Activity />
+                    ) : item.id === 'burst' ? (
+                      <TrendingUp />
+                    ) : item.id === 'dip' ? (
+                      <BatteryLow />
+                    ) : (
+                      <Layers />
+                    )}
+                  </div>
                   {item.label}
                 </th>
               ))}
@@ -109,10 +130,30 @@ export default function QueueStress({
           </thead>
           <tbody>
             {rows.map((option) => (
-              <tr key={option.candidate_id} className={option.candidate_id === selectedId ? "stressRecommended" : undefined}>
-                <th scope="row">{names[option.candidate_id]}</th>
+              <tr
+                key={option.candidate_id}
+                className={
+                  option.candidate_id === selectedId
+                    ? 'stressRecommended'
+                    : undefined
+                }
+              >
+                <th scope="row">
+                  {names[option.candidate_id]}
+                  <small>
+                    {
+                      study.cases.filter(
+                        (x) => option.trials[x.id].status === 'passed',
+                      ).length
+                    }{' '}
+                    / {study.cases.length} passed
+                  </small>
+                </th>
                 {study.cases.map((item) => (
-                  <td key={item.id}>
+                  <td
+                    key={item.id}
+                    data-outcome={option.trials[item.id].status}
+                  >
                     <TrialCell trial={option.trials[item.id]} />
                   </td>
                 ))}
